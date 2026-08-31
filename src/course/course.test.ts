@@ -150,6 +150,15 @@ describe('SQL course configuration', () => {
     expect(errors).toMatch(/select.*startsClause/i)
   })
 
+  it('rejects a later token that starts a nested clause', () => {
+    const invalid = cloneCourse()
+    invalid.chapters[0].questions[0].acceptedAnswers = [[{ kind: 'select', tokenIds: ['select-keyword', 'from-keyword'] }]]
+
+    const errors = validateCourse(invalid).join('\n')
+    expect(errors).toContain('filter-1')
+    expect(errors).toMatch(/nested clause starter/i)
+  })
+
   it('rejects clause patterns ordered against SQL teaching order', () => {
     const invalid = cloneCourse()
     invalid.chapters[0].questions[0].acceptedAnswers = [[

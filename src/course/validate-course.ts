@@ -84,12 +84,17 @@ export const validateCourse = (course: CourseDefinition): string[] => {
           if (!question.explanations[clause.kind]) {
             errors.push(`Missing ${clause.kind} explanation in ${context}.`)
           }
-          for (const tokenId of clause.tokenIds) {
+          for (const [tokenIndex, tokenId] of clause.tokenIds.entries()) {
             const token = tokensById.get(tokenId)
             if (!token) {
               errors.push(`Unknown accepted token ID "${tokenId}" in ${context}.`)
-            } else if (token.distractor) {
+              continue
+            }
+            if (token.distractor) {
               errors.push(`Distractor token "${tokenId}" cannot appear in an accepted answer in ${context}.`)
+            }
+            if (tokenIndex > 0 && token.startsClause) {
+              errors.push(`Nested clause starter "${tokenId}" is not allowed in ${clause.kind} clause in ${context}.`)
             }
           }
           for (let index = 0; index < clause.tokenIds.length; index += 1) {
