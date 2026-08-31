@@ -1,9 +1,12 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
-import { afterEach } from 'vitest'
+import { afterEach, beforeEach } from 'vitest'
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/#/learn')
+})
 
 afterEach(() => {
   cleanup()
   window.localStorage.clear()
-  window.location.hash = '#/learn'
 })
