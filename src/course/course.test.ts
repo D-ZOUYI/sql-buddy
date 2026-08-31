@@ -122,4 +122,78 @@ describe('SQL course configuration', () => {
     expect(incompatibleErrors).toContain('group-1')
     expect(incompatibleErrors).toMatch(/incompatible.*slot/i)
   })
+
+  it('rejects an empty accepted answer pattern with the question ID', () => {
+    const invalid = cloneCourse()
+    invalid.chapters[0].questions[0].acceptedAnswers = [[]]
+
+    const errors = validateCourse(invalid).join('\n')
+    expect(errors).toContain('filter-1')
+    expect(errors).toMatch(/empty.*answer pattern/i)
+  })
+
+  it('rejects clauses with no tokens and names the clause kind', () => {
+    const invalid = cloneCourse()
+    invalid.chapters[0].questions[0].acceptedAnswers = [[{ kind: 'select', tokenIds: [] }]]
+
+    const errors = validateCourse(invalid).join('\n')
+    expect(errors).toContain('filter-1')
+    expect(errors).toMatch(/select.*no tokens/i)
+  })
+
+  it('rejects a clause whose first token starts another clause kind', () => {
+    const invalid = cloneCourse()
+    invalid.chapters[0].questions[0].acceptedAnswers = [[{ kind: 'select', tokenIds: ['from-keyword', 'employees-table'] }]]
+
+    const errors = validateCourse(invalid).join('\n')
+    expect(errors).toContain('filter-1')
+    expect(errors).toMatch(/select.*startsClause/i)
+  })
+
+  it('rejects clause patterns ordered against SQL teaching order', () => {
+    const invalid = cloneCourse()
+    invalid.chapters[0].questions[0].acceptedAnswers = [[
+      { kind: 'where', tokenIds: ['where-keyword', 'salary-field', 'greater-than', 'salary-8000'] },
+      { kind: 'from', tokenIds: ['from-keyword', 'employees-table'] },
+    ]]
+
+    const errors = validateCourse(invalid).join('\n')
+    expect(errors).toContain('filter-1')
+    expect(errors).toMatch(/clause order/i)
+  })
+
+  it('rejects distractor tokens included in accepted answers', () => {
+    const invalid = cloneCourse()
+    invalid.chapters[0].questions[0].acceptedAnswers[0][0].tokenIds = ['select-keyword', 'less-than']
+
+    const errors = validateCourse(invalid).join('\n')
+    expect(errors).toContain('filter-1')
+    expect(errors).toMatch(/distractor/i)
+  })
+
+  it('rejects duplicate slot IDs within a semantic token', () => {
+    const invalid = cloneCourse()
+    const countToken = invalid.chapters[1].questions[0].tokens.find((token) => token.id === 'count-slot')
+    countToken?.slots?.push({ id: 'count-target', accepts: ['operator'] })
+
+    const errors = validateCourse(invalid).join('\n')
+    expect(errors).toContain('group-1')
+    expect(errors).toContain('count-slot')
+    expect(errors).toContain('count-target')
+  })
+
+  it('exports a deeply frozen production course graph', () => {
+    expect(Object.isFrozen(course)).toBe(true)
+    expect(Object.isFrozen(course.chapters)).toBe(true)
+    expect(Object.isFrozen(course.chapters[0])).toBe(true)
+    expect(Object.isFrozen(course.chapters[0].questions[0])).toBe(true)
+    expect(Object.isFrozen(course.chapters[0].questions[0].tokens)).toBe(true)
+    expect(Object.isFrozen(course.chapters[0].questions[0].tokens[0])).toBe(true)
+    expect(Object.isFrozen(course.chapters[1].questions[0].acceptedAnswers)).toBe(true)
+    expect(Object.isFrozen(course.chapters[1].questions[0].acceptedAnswers[0][0])).toBe(true)
+    expect(Object.isFrozen(course.chapters[1].questions[0].tokens[2].slots)).toBe(true)
+    expect(Object.isFrozen(course.chapters[1].questions[0].explanations)).toBe(true)
+    expect(Object.isFrozen(course.chapters[0].questions[0].schema[0].sampleRows[0])).toBe(true)
+    expect(() => course.chapters[0].questions[0].tokens.push({ id: 'mutate', label: 'mutate', kind: 'field' })).toThrow(TypeError)
+  })
 })

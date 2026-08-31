@@ -1,6 +1,16 @@
-import type { CourseDefinition, SqlQuestion } from './types'
+import type { ClauseKind, CourseDefinition, SqlQuestion } from './types'
 
 const questionContext = (chapterId: string, question: SqlQuestion) => `chapter "${chapterId}", question "${question.id}"`
+const clauseOrder: Record<ClauseKind, number> = {
+  select: 0,
+  from: 1,
+  join: 2,
+  where: 3,
+  groupBy: 4,
+  having: 5,
+  orderBy: 6,
+  limit: 7,
+}
 
 export const validateCourse = (course: CourseDefinition): string[] => {
   const errors: string[] = []
@@ -15,6 +25,8 @@ export const validateCourse = (course: CourseDefinition): string[] => {
 
     for (const question of chapter.questions) {
       const context = questionContext(chapter.id, question)
+      const tokensById = new Map(question.tokens.map((token) => [token.id, token]))
+      const acceptedTokenIds = new Set(question.acceptedAnswers.flatMap((answer) => answer.flatMap((clause) => clause.tokenIds)))
       if (questionIds.has(question.id)) {
         errors.push(`Duplicate question ID "${question.id}" in ${context}.`)
       }
@@ -26,10 +38,19 @@ export const validateCourse = (course: CourseDefinition): string[] => {
           errors.push(`Duplicate token ID "${token.id}" in ${context}.`)
         }
         tokenIds.add(token.id)
+        if (token.kind === 'semantic' && token.slots) {
+          const slotIds = new Set<string>()
+          for (const slot of token.slots) {
+            if (slotIds.has(slot.id)) {
+              errors.push(`Duplicate semantic slot ID "${slot.id}" in token "${token.id}" in ${context}.`)
+            }
+            slotIds.add(slot.id)
+          }
+        }
       }
 
-      if (!question.tokens.some((token) => token.distractor)) {
-        errors.push(`Question in ${context} needs at least one distractor token.`)
+      if (!question.tokens.some((token) => token.distractor && !acceptedTokenIds.has(token.id))) {
+        errors.push(`Question in ${context} needs at least one distractor token outside accepted answers.`)
       }
       if (question.acceptedAnswers.length === 0) {
         errors.push(`Question in ${context} needs at least one accepted answer.`)
@@ -39,22 +60,45 @@ export const validateCourse = (course: CourseDefinition): string[] => {
       }
 
       for (const answer of question.acceptedAnswers) {
+        if (answer.length === 0) {
+          errors.push(`Empty accepted answer pattern in ${context}.`)
+          continue
+        }
+        let previousClauseOrder = -1
         for (const clause of answer) {
+          const currentClauseOrder = clauseOrder[clause.kind]
+          if (currentClauseOrder < previousClauseOrder) {
+            errors.push(`Invalid clause order in ${context}: ${clause.kind} cannot follow a later clause.`)
+          }
+          previousClauseOrder = currentClauseOrder
+
+          if (clause.tokenIds.length === 0) {
+            errors.push(`Clause ${clause.kind} has no tokens in ${context}.`)
+            continue
+          }
+
+          const firstToken = tokensById.get(clause.tokenIds[0])
+          if (firstToken && firstToken.startsClause !== clause.kind) {
+            errors.push(`Clause ${clause.kind} first token "${firstToken.id}" must have startsClause "${clause.kind}" in ${context}.`)
+          }
           if (!question.explanations[clause.kind]) {
             errors.push(`Missing ${clause.kind} explanation in ${context}.`)
           }
           for (const tokenId of clause.tokenIds) {
-            if (!tokenIds.has(tokenId)) {
+            const token = tokensById.get(tokenId)
+            if (!token) {
               errors.push(`Unknown accepted token ID "${tokenId}" in ${context}.`)
+            } else if (token.distractor) {
+              errors.push(`Distractor token "${tokenId}" cannot appear in an accepted answer in ${context}.`)
             }
           }
           for (let index = 0; index < clause.tokenIds.length; index += 1) {
-            const semanticToken = question.tokens.find((token) => token.id === clause.tokenIds[index])
+            const semanticToken = tokensById.get(clause.tokenIds[index])
             if (semanticToken?.kind !== 'semantic' || !semanticToken.slots?.length) continue
 
             for (let slotIndex = 0; slotIndex < semanticToken.slots.length; slotIndex += 1) {
               const slotTokenId = clause.tokenIds[index + slotIndex + 1]
-              const slotToken = question.tokens.find((token) => token.id === slotTokenId)
+              const slotToken = tokensById.get(slotTokenId)
               if (!slotTokenId || !slotToken) {
                 errors.push(`Missing value for semantic slot "${semanticToken.slots[slotIndex].id}" in ${context}.`)
               } else if (!semanticToken.slots[slotIndex].accepts.includes(slotToken.kind)) {
