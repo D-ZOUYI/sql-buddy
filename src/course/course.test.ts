@@ -74,4 +74,52 @@ describe('SQL course configuration', () => {
     expect(validateCourse(invalid).join('\n')).toContain('filter-1')
     expect(validateCourse(invalid).join('\n')).toMatch(/https.*url/i)
   })
+
+  it('reports malformed external practice URLs with the question ID', () => {
+    const invalid = cloneCourse()
+    invalid.chapters[0].questions[0].externalPracticeUrl = 'not a url'
+
+    const errors = validateCourse(invalid).join('\n')
+    expect(errors).toContain('filter-1')
+    expect(errors).toMatch(/https.*url/i)
+  })
+
+  it('fills every semantic slot used by production accepted answers with a compatible token', () => {
+    for (const chapter of course.chapters) {
+      for (const question of chapter.questions) {
+        const tokensById = new Map(question.tokens.map((token) => [token.id, token]))
+        for (const answer of question.acceptedAnswers) {
+          for (const clause of answer) {
+            for (let index = 0; index < clause.tokenIds.length; index += 1) {
+              const semantic = tokensById.get(clause.tokenIds[index])
+              if (semantic?.kind !== 'semantic' || !semantic.slots?.length) continue
+
+              const filledSlotIds = clause.tokenIds.slice(index + 1, index + 1 + semantic.slots.length)
+              expect(filledSlotIds, `${question.id}: ${semantic.id} needs every slot filled`).toHaveLength(semantic.slots.length)
+              filledSlotIds.forEach((slotTokenId, slotIndex) => {
+                const slotToken = tokensById.get(slotTokenId)
+                expect(slotToken, `${question.id}: ${slotTokenId} must exist`).toBeDefined()
+                expect(semantic.slots?.[slotIndex].accepts).toContain(slotToken?.kind)
+              })
+            }
+          }
+        }
+      }
+    }
+  })
+
+  it('reports omitted and incompatible semantic slot values with the question ID', () => {
+    const omittedSlot = cloneCourse()
+    omittedSlot.chapters[1].questions[0].acceptedAnswers[0][0].tokenIds = ['select-keyword', 'department-id', 'count-slot']
+
+    const incompatibleSlot = cloneCourse()
+    incompatibleSlot.chapters[1].questions[0].acceptedAnswers[0][0].tokenIds = ['select-keyword', 'department-id', 'count-slot', 'select-keyword']
+
+    const omittedErrors = validateCourse(omittedSlot).join('\n')
+    const incompatibleErrors = validateCourse(incompatibleSlot).join('\n')
+    expect(omittedErrors).toContain('group-1')
+    expect(omittedErrors).toMatch(/slot/i)
+    expect(incompatibleErrors).toContain('group-1')
+    expect(incompatibleErrors).toMatch(/incompatible.*slot/i)
+  })
 })

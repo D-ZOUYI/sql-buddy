@@ -48,6 +48,20 @@ export const validateCourse = (course: CourseDefinition): string[] => {
               errors.push(`Unknown accepted token ID "${tokenId}" in ${context}.`)
             }
           }
+          for (let index = 0; index < clause.tokenIds.length; index += 1) {
+            const semanticToken = question.tokens.find((token) => token.id === clause.tokenIds[index])
+            if (semanticToken?.kind !== 'semantic' || !semanticToken.slots?.length) continue
+
+            for (let slotIndex = 0; slotIndex < semanticToken.slots.length; slotIndex += 1) {
+              const slotTokenId = clause.tokenIds[index + slotIndex + 1]
+              const slotToken = question.tokens.find((token) => token.id === slotTokenId)
+              if (!slotTokenId || !slotToken) {
+                errors.push(`Missing value for semantic slot "${semanticToken.slots[slotIndex].id}" in ${context}.`)
+              } else if (!semanticToken.slots[slotIndex].accepts.includes(slotToken.kind)) {
+                errors.push(`Incompatible token "${slotTokenId}" for semantic slot "${semanticToken.slots[slotIndex].id}" in ${context}.`)
+              }
+            }
+          }
         }
       }
 
