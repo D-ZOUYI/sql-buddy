@@ -60,10 +60,10 @@ describe('progress storage', () => {
 
     expect(result.persistent).toBe(true)
     expect(result.state.version).toBe(1)
-    expect(result.state.xp).toBe(45)
+    expect(result.state.xp).toBe(40)
     expect(result.state.streak).toBe(3)
-    expect(result.state.questions['filter-1']).toMatchObject({ attempts: 1, completed: true, firstCompletedOn: '2026-09-01', submissionsByDate: { '2026-09-01': 1 } })
-    expect(result.state.questions['filter-2']).toMatchObject({ attempts: 2, completed: true, submissionsByDate: { '2026-09-01': 2 } })
+    expect(result.state.questions['filter-1']).toMatchObject({ attempts: 1, completed: true, firstCompletedOn: '2026-09-01', earnedXp: 15, submissionsByDate: { '2026-09-01': 1 } })
+    expect(result.state.questions['filter-2']).toMatchObject({ attempts: 2, completed: true, earnedXp: 10, submissionsByDate: { '2026-09-01': 2 } })
     expect(result.state.questions['unknown-question']).toBeUndefined()
     expect(result.state.challenges.filtering).toEqual({ completed: true, completedOn: '2026-09-01' })
     expect(result.state.mistakes['group-1']).toEqual({ status: 'pending', firstErrorOn: '2026-09-01', lastErrorOn: '2026-09-01', masteredOn: null })
@@ -126,7 +126,7 @@ describe('progress storage', () => {
     const impossibleChallenge = structuredClone(valid) as unknown as Record<string, unknown>
     ;(impossibleChallenge.challenges as Record<string, unknown>).filtering = { completed: true, completedOn: '2026-09-01' }
     const invalidGlobal = structuredClone(valid) as unknown as Record<string, unknown>
-    invalidGlobal.xp = 11
+    invalidGlobal.xp = 10
     const invalidStreakDate = structuredClone(valid) as unknown as Record<string, unknown>
     invalidStreakDate.streak = 0
 

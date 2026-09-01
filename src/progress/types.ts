@@ -4,6 +4,8 @@ export interface QuestionProgress {
   readonly attempts: number
   readonly completed: boolean
   readonly firstCompletedOn: LocalDate | null
+  /** XP permanently awarded by this question's first completion. */
+  readonly earnedXp: 0 | 10 | 15
   /** Kept to establish whether a correction was the first answer on its calendar date. */
   readonly submissionsByDate: Readonly<Record<LocalDate, number>>
 }

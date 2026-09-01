@@ -5,6 +5,7 @@ const INITIAL_QUESTION: QuestionProgress = {
   attempts: 0,
   completed: false,
   firstCompletedOn: null,
+  earnedXp: 0,
   submissionsByDate: {},
 }
 
@@ -56,12 +57,18 @@ const updateStreak = (state: ProgressState, localDate: LocalDate): Pick<Progress
   return { streak: difference === 1 ? state.streak + 1 : 1, lastLearningDate: localDate }
 }
 
-const pendingMistake = (previous: MistakeProgress | undefined, localDate: LocalDate): MistakeProgress => ({
-  status: 'pending',
-  firstErrorOn: previous?.firstErrorOn ?? localDate,
-  lastErrorOn: localDate,
-  masteredOn: null,
-})
+const pendingMistake = (previous: MistakeProgress | undefined, localDate: LocalDate): MistakeProgress => {
+  if (previous) {
+    if (compareDates(localDate, previous.lastErrorOn) < 0) return previous
+    if (previous.masteredOn && compareDates(localDate, previous.masteredOn) < 0) return previous
+  }
+  return {
+    status: 'pending',
+    firstErrorOn: previous?.firstErrorOn ?? localDate,
+    lastErrorOn: localDate,
+    masteredOn: null,
+  }
+}
 
 export const createInitialProgress = (): ProgressState => ({
   version: 1,
@@ -80,10 +87,12 @@ export const recordSubmission = (state: ProgressState, event: SubmissionEvent): 
   const previousQuestion = state.questions[event.questionId] ?? INITIAL_QUESTION
   const previousOnDate = previousQuestion.submissionsByDate[event.localDate] ?? 0
   const completedNow = event.correct && !previousQuestion.completed
+  const gainedXp: 0 | 10 | 15 = completedNow ? (previousQuestion.attempts === 0 ? 15 : 10) : 0
   const question: QuestionProgress = {
     attempts: previousQuestion.attempts + 1,
     completed: previousQuestion.completed || event.correct,
     firstCompletedOn: completedNow ? event.localDate : previousQuestion.firstCompletedOn,
+    earnedXp: completedNow ? gainedXp : previousQuestion.earnedXp,
     submissionsByDate: { ...previousQuestion.submissionsByDate, [event.localDate]: previousOnDate + 1 },
   }
   let mistakes = state.mistakes
@@ -97,7 +106,6 @@ export const recordSubmission = (state: ProgressState, event: SubmissionEvent): 
     }
   }
   const streak = event.correct ? updateStreak(state, event.localDate) : { streak: state.streak, lastLearningDate: state.lastLearningDate }
-  const gainedXp = completedNow ? (previousQuestion.attempts === 0 ? 15 : 10) : 0
   return {
     ...state,
     ...streak,

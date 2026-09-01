@@ -18,12 +18,13 @@ const isQuestion = (value: unknown): value is QuestionProgress => isRecord(value
   && isNonNegativeInteger(value.attempts)
   && typeof value.completed === 'boolean'
   && isLocalDateOrNull(value.firstCompletedOn)
+  && (value.earnedXp === 0 || value.earnedXp === 10 || value.earnedXp === 15)
   && isRecord(value.submissionsByDate)
   && Object.entries(value.submissionsByDate).every(([date, count]) => isValidLocalDate(date) && isPositiveInteger(count))
   && value.attempts === Object.values(value.submissionsByDate).reduce<number>((total, count) => total + (typeof count === 'number' ? count : 0), 0)
   && (value.completed
-    ? value.attempts >= 1 && typeof value.firstCompletedOn === 'string' && isValidLocalDate(value.firstCompletedOn) && value.submissionsByDate[value.firstCompletedOn] !== undefined
-    : value.firstCompletedOn === null)
+    ? value.attempts >= 1 && value.earnedXp >= 10 && typeof value.firstCompletedOn === 'string' && isValidLocalDate(value.firstCompletedOn) && value.submissionsByDate[value.firstCompletedOn] !== undefined
+    : value.earnedXp === 0 && value.firstCompletedOn === null)
 
 const isChallenge = (value: unknown): value is ChallengeProgress => isRecord(value)
   && value.completed === true
@@ -66,8 +67,8 @@ export const isProgressState = (value: unknown): value is ProgressState => {
       && chapters.slice(0, index).every((chapter) => challenges[chapter.id]?.completed === true)
   })) return false
 
-  const completedCount = Object.values(questions).filter((question) => question.completed).length
-  if (completedCount === 0 ? value.xp !== 0 : value.xp < completedCount * 10 || value.xp > completedCount * 15) return false
+  const earnedXp = Object.values(questions).reduce((total, question) => total + question.earnedXp, 0)
+  if (value.xp !== earnedXp) return false
   return true
 }
 
@@ -88,6 +89,7 @@ const migrateVersionZero = (legacy: Record<string, unknown>): ProgressState => {
       attempts: attemptCount,
       completed,
       firstCompletedOn: completed ? fallbackDate : null,
+      earnedXp: completed ? (attemptCount === 1 ? 15 : 10) : 0,
       submissionsByDate: attemptCount === 0 ? {} : { [fallbackDate]: attemptCount },
     }
   }
@@ -102,9 +104,7 @@ const migrateVersionZero = (legacy: Record<string, unknown>): ProgressState => {
   const mistakes: Record<string, MistakeProgress> = Object.fromEntries(legacyMistakes.map((id) => [id, {
     status: 'pending', firstErrorOn: fallbackDate, lastErrorOn: fallbackDate, masteredOn: null,
   }]))
-  const completedCount = Object.values(questions).filter((question) => question.completed).length
-  const recognizedXp = asNumber(legacy.xp)
-  const xp = completedCount === 0 ? 0 : Math.max(completedCount * 10, Math.min(completedCount * 15, recognizedXp - (recognizedXp % 5)))
+  const xp = Object.values(questions).reduce((total, question) => total + question.earnedXp, 0)
   const lastLearningDate = asDate(legacy.lastLearningDate)
   return {
     ...state,

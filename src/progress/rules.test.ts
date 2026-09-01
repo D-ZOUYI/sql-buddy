@@ -38,7 +38,7 @@ describe('progress rules', () => {
     expect(next.xp).toBe(15)
     expect(next.streak).toBe(1)
     expect(next.lastLearningDate).toBe('2026-09-01')
-    expect(next.questions['filter-1']).toEqual({ attempts: 1, completed: true, firstCompletedOn: '2026-09-01', submissionsByDate: { '2026-09-01': 1 } })
+    expect(next.questions['filter-1']).toEqual({ attempts: 1, completed: true, firstCompletedOn: '2026-09-01', earnedXp: 15, submissionsByDate: { '2026-09-01': 1 } })
   })
 
   it('rewards only the base XP after a retry and never rewards repeat completions', () => {
@@ -47,9 +47,9 @@ describe('progress rules', () => {
     const completed = recordSubmission(wrong, { questionId: 'filter-1', correct: true, localDate: '2026-09-01' })
     const repeated = recordSubmission(completed, { questionId: 'filter-1', correct: true, localDate: '2026-09-02' })
 
-    expect(wrong.questions['filter-1']).toEqual({ attempts: 1, completed: false, firstCompletedOn: null, submissionsByDate: { '2026-09-01': 1 } })
+    expect(wrong.questions['filter-1']).toEqual({ attempts: 1, completed: false, firstCompletedOn: null, earnedXp: 0, submissionsByDate: { '2026-09-01': 1 } })
     expect(completed.xp).toBe(10)
-    expect(completed.questions['filter-1']).toEqual({ attempts: 2, completed: true, firstCompletedOn: '2026-09-01', submissionsByDate: { '2026-09-01': 2 } })
+    expect(completed.questions['filter-1']).toEqual({ attempts: 2, completed: true, firstCompletedOn: '2026-09-01', earnedXp: 10, submissionsByDate: { '2026-09-01': 2 } })
     expect(repeated.xp).toBe(10)
     expect(repeated.questions['filter-1']?.attempts).toBe(3)
   })
@@ -131,5 +131,15 @@ describe('progress rules', () => {
     expect(laterSameDayCorrect.mistakes['filter-1']?.status).toBe('pending')
     expect(mastered.mistakes['filter-1']?.status).toBe('mastered')
     expect(reopened.mistakes['filter-1']).toEqual({ status: 'pending', firstErrorOn: '2026-09-01', lastErrorOn: '2026-09-04', masteredOn: null })
+  })
+
+  it('keeps mistake chronology valid when the local clock moves backwards', () => {
+    const hinted = recordHint(createInitialProgress(), 'filter-1', '2026-09-02')
+    const backdatedHint = recordHint(hinted, 'filter-1', '2026-09-01')
+    const mastered = recordSubmission(hinted, { questionId: 'filter-1', correct: true, localDate: '2026-09-03' })
+    const backdatedError = recordSubmission(mastered, { questionId: 'filter-1', correct: false, localDate: '2026-09-02' })
+
+    expect(backdatedHint.mistakes['filter-1']).toEqual(hinted.mistakes['filter-1'])
+    expect(backdatedError.mistakes['filter-1']).toEqual(mastered.mistakes['filter-1'])
   })
 })
