@@ -9,7 +9,7 @@ const destinations: ReadonlyArray<{ readonly kind: Extract<AppRoute['kind'], 'le
 
 const Navigation = ({ name, routeKind, className }: { readonly name: string; readonly routeKind: AppRoute['kind']; readonly className: string }) => (
   <nav aria-label={name} className={className} data-navigation={className}>
-    {destinations.map((destination) => <a key={destination.kind} href={formatRoute({ kind: destination.kind })} aria-current={routeKind === destination.kind ? 'page' : undefined}>{destination.label}</a>)}
+    {destinations.map((destination) => <a key={destination.kind} href={formatRoute({ kind: destination.kind })} aria-current={(destination.kind === 'learn' && (routeKind === 'learn' || routeKind === 'exercise' || routeKind === 'challenge')) || routeKind === destination.kind ? 'page' : undefined}>{destination.label}</a>)}
   </nav>
 )
 

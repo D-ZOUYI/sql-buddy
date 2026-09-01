@@ -17,4 +17,12 @@ describe('App', () => {
     expect(screen.getByRole('heading', { name: '学习路径' })).toBeInTheDocument()
     await waitFor(() => expect(JSON.parse(window.localStorage.getItem(PROGRESS_STORAGE_KEY) ?? '{}').lastRoute).toBe('#/learn'))
   })
+
+  it.each(['#/exercise/%E0%A4%A/filter-1', '#/practice/extra', '#/not-a-route'])('replaces malformed or extra-segment hash %s', async (hash) => {
+    window.history.replaceState(null, '', `/${hash}`)
+    const { unmount } = render(<App />)
+    await waitFor(() => expect(window.location.hash).toBe('#/learn'))
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem(PROGRESS_STORAGE_KEY) ?? '{}').lastRoute).toBe('#/learn'))
+    unmount()
+  })
 })

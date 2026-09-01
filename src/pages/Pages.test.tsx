@@ -16,6 +16,14 @@ describe('application pages', () => {
     expect(document.querySelectorAll('[data-tone="primary"][data-action="continue-next"]')).toHaveLength(1)
   })
 
+  it('moves the sole continue action to the next incomplete unlocked question', () => {
+    const state = recordSubmission(createInitialProgress(), { questionId: 'filter-1', correct: true, localDate: '2026-09-01' })
+    seed(state)
+    at('#/learn')
+    render(<App />)
+    expect(screen.getByRole('link', { name: '继续下一关' })).toHaveAttribute('href', '#/exercise/filtering/filter-2')
+  })
+
   it('does not open locked chapters and explains locked exercise and challenge routes', () => {
     at('#/learn')
     render(<App />)
@@ -64,6 +72,16 @@ describe('application pages', () => {
     expect(mastered).toHaveTextContent('按最新顺序查看已付款订单')
   })
 
+  it('explains a pending mistake in a locked chapter without exposing an exercise link', () => {
+    const state = { ...createInitialProgress(), mistakes: { 'group-1': { status: 'pending' as const, firstErrorOn: '2026-09-01', lastErrorOn: '2026-09-01', masteredOn: null } } }
+    seed(state)
+    at('#/mistakes')
+    render(<App />)
+    const pending = screen.getByRole('region', { name: '待复习' })
+    expect(pending).toHaveTextContent('统计各部门人数（章节尚未解锁）')
+    expect(screen.queryByRole('link', { name: '统计各部门人数' })).not.toBeInTheDocument()
+  })
+
   it('shows stats and requires confirmation before resetting progress', async () => {
     const user = userEvent.setup()
     let state = recordSubmission(createInitialProgress(), { questionId: 'filter-1', correct: true, localDate: '2026-09-01' })
@@ -73,6 +91,7 @@ describe('application pages', () => {
     at('#/stats')
     render(<App />)
     expect(screen.getByTestId('stats-xp')).toHaveTextContent('25')
+    expect(screen.getByTestId('stats-streak')).toHaveTextContent('1')
     expect(screen.getByTestId('stats-completed')).toHaveTextContent('2')
     expect(screen.getByTestId('stats-first-try')).toHaveTextContent('1')
     expect(screen.getByText('筛选与排序 · 2/3')).toBeInTheDocument()
@@ -87,6 +106,9 @@ describe('application pages', () => {
     await user.click(screen.getByRole('button', { name: '确认重置' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByTestId('stats-xp')).toHaveTextContent('0')
+    expect(screen.getByTestId('stats-streak')).toHaveTextContent('0')
+    expect(screen.getByTestId('stats-completed')).toHaveTextContent('0')
+    expect(screen.getByTestId('stats-first-try')).toHaveTextContent('0')
   })
 
   it('renders an unlocked placeholder only for a valid available question', () => {
