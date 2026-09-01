@@ -147,12 +147,26 @@ const evaluatePattern = (
     }
   }
 
+  const orderAffected = new Set<number>()
+  for (let leftIndex = 0; leftIndex < expected.length; leftIndex += 1) {
+    const leftActualIndex = assignments[leftIndex]
+    if (leftActualIndex === null || !sameSequence(expected[leftIndex].sequence, actual[leftActualIndex].sequence)) continue
+    for (let rightIndex = leftIndex + 1; rightIndex < expected.length; rightIndex += 1) {
+      const rightActualIndex = assignments[rightIndex]
+      if (rightActualIndex === null || !sameSequence(expected[rightIndex].sequence, actual[rightActualIndex].sequence)) continue
+      if (leftActualIndex > rightActualIndex) {
+        orderAffected.add(leftIndex)
+        orderAffected.add(rightIndex)
+      }
+    }
+  }
+
   const clauses: ValidationResult['clauses'] = expected.map((clause, expectedIndex) => {
     const actualIndex = assignments[expectedIndex]
     const status: ClauseStatus = actualIndex === null
       ? 'missing'
       : sameSequence(clause.sequence, actual[actualIndex].sequence)
-        ? actualIndex === expectedIndex ? 'correct' : 'order'
+        ? orderAffected.has(expectedIndex) ? 'order' : 'correct'
         : 'token'
     return { kind: clause.kind, status, message: feedback(clause.kind, status, question) }
   })

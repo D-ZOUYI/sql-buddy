@@ -164,22 +164,91 @@ describe('validateAnswer', () => {
     expect(result.clauses.filter((clause) => clause.kind === 'join').map((clause) => clause.status)).toEqual(['order', 'order'])
   })
 
-  it('chooses the earliest pattern when equally incomplete answers tie', () => {
-    const source = question('filter-3')
-
-    const result = validateAnswer(withoutClause(answerForPattern(source), 'where'), source)
-
-    expect(result.matchedPatternIndex).toBe(0)
-  })
-
-  it('treats tokens before the first clause starter as an extra of the first expected kind', () => {
+  it('keeps an otherwise exact answer correct when tokens precede the first clause starter', () => {
     const source = question('filter-1')
     const answer = addToken(answerForPattern(source), token(source, 'employee-name'))
     const prefixed: SqlAnswer = { ...answer, placements: [answer.placements.at(-1)!, ...answer.placements.slice(0, -1)] }
 
     const result = validateAnswer(prefixed, source)
 
-    expect(result.clauses).toContainEqual(expect.objectContaining({ kind: 'select', status: 'extra' }))
+    expect(result).toMatchObject({ correct: false, matchedPatternIndex: 0 })
+    expect(result.clauses.map(({ kind, status }) => ({ kind, status }))).toEqual([
+      { kind: 'select', status: 'correct' },
+      { kind: 'from', status: 'correct' },
+      { kind: 'where', status: 'correct' },
+      { kind: 'select', status: 'extra' },
+    ])
+  })
+
+  it('does not turn correctly ordered clauses into order errors when an extra recognized clause appears between them', () => {
+    const source = question('filter-1')
+    const orderBy: SqlTokenDefinition = { id: 'unexpected-order-by', label: 'ORDER BY', kind: 'keyword', startsClause: 'orderBy' }
+    const valid = answerForPattern(source)
+    const answer: SqlAnswer = { ...valid, placements: [...valid.placements.slice(0, 2), { id: 'placement-extra', token: orderBy }, ...valid.placements.slice(2)] }
+
+    const result = validateAnswer(answer, source)
+
+    expect(result.clauses.map(({ kind, status }) => ({ kind, status }))).toEqual([
+      { kind: 'select', status: 'correct' },
+      { kind: 'from', status: 'correct' },
+      { kind: 'where', status: 'correct' },
+      { kind: 'orderBy', status: 'extra' },
+    ])
+  })
+
+  it('chooses the earliest configured pattern when two different patterns have the same one-clause error count', () => {
+    const select = (id: string): SqlTokenDefinition => ({ id, label: id, kind: 'keyword', startsClause: 'select' })
+    const field = (id: string): SqlTokenDefinition => ({ id, label: id, kind: 'field' })
+    const fixture: SqlQuestion = {
+      id: 'explicit-tie', sourceReference: 'test', title: 'explicit tie', prompt: '', objective: '', schema: [],
+      tokens: [select('select-keyword'), field('first-field'), field('second-field'), field('third-field')],
+      acceptedAnswers: [
+        [{ kind: 'select', tokenIds: ['select-keyword', 'first-field'] }],
+        [{ kind: 'select', tokenIds: ['select-keyword', 'second-field'] }],
+      ],
+      hints: [], explanations: { select: 'SELECT 选择要显示的字段。' }, externalPracticeUrl: 'https://example.com',
+    }
+    const answer = [token(fixture, 'select-keyword'), token(fixture, 'third-field')].reduce(addToken, emptyAnswer())
+
+    const result = validateAnswer(answer, fixture)
+
+    expect(result.matchedPatternIndex).toBe(0)
+    expect(result.clauses).toEqual([expect.objectContaining({ kind: 'select', status: 'token' })])
+  })
+
+  it('normalizes multi-slot semantic values in definition order even when slot storage is reordered', () => {
+    const fixture: SqlQuestion = {
+      id: 'multi-slot', sourceReference: 'test', title: 'multi slot', prompt: '', objective: '', schema: [],
+      tokens: [
+        { id: 'select-keyword', label: 'SELECT', kind: 'keyword', startsClause: 'select' },
+        { id: 'between-slot', label: 'BETWEEN(□, □)', kind: 'semantic', slots: [{ id: 'field', accepts: ['field'] }, { id: 'value', accepts: ['literal'] }] },
+        { id: 'price-field', label: 'price', kind: 'field' },
+        { id: 'price-100', label: '100', kind: 'literal' },
+      ],
+      acceptedAnswers: [[{ kind: 'select', tokenIds: ['select-keyword', 'between-slot', 'price-field', 'price-100'] }]],
+      hints: [], explanations: { select: 'SELECT 中的语义项需要依次填完。' }, externalPracticeUrl: 'https://example.com',
+    }
+    let answer = [token(fixture, 'select-keyword'), token(fixture, 'between-slot')].reduce(addToken, emptyAnswer())
+    const semanticPlacementId = answer.placements.at(-1)?.id ?? ''
+    const firstFill = fillSemanticSlot(answer, semanticPlacementId, 'field', token(fixture, 'price-field'))
+    if (!firstFill.accepted) throw new Error('Expected compatible first slot')
+    const secondFill = fillSemanticSlot(firstFill.answer, semanticPlacementId, 'value', token(fixture, 'price-100'))
+    if (!secondFill.accepted) throw new Error('Expected compatible second slot')
+    answer = secondFill.answer
+
+    const reorderedSlots: SqlAnswer = { ...answer, semanticSlots: [...answer.semanticSlots].reverse() }
+    const swappedValues: SqlAnswer = {
+      ...reorderedSlots,
+      semanticSlots: reorderedSlots.semanticSlots.map((slot) => ({
+        ...slot,
+        value: slot.slot.id === 'field' ? token(fixture, 'price-100') : token(fixture, 'price-field'),
+      })),
+    }
+
+    expect(validateAnswer(reorderedSlots, fixture)).toMatchObject({ correct: true, matchedPatternIndex: 0 })
+    expect(validateAnswer(swappedValues, fixture).clauses).toEqual([
+      expect.objectContaining({ kind: 'select', status: 'token' }),
+    ])
   })
 
   it('uses null only for a question without configured accepted patterns', () => {
