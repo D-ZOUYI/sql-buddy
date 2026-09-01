@@ -43,7 +43,7 @@ export const ClauseBoard = ({ answer, disabled = false, feedback, selectedSlot, 
         {group.placements.map((placement) => {
           const position = answer.placements.findIndex((candidate) => candidate.id === placement.id)
           return <div key={placement.id} data-testid="placed-token" data-placement-id={placement.id}>
-            <span tabIndex={disabled ? undefined : 0} onKeyDown={(event) => handleKey(event, placement)} aria-label={`${placement.token.label}，${labels[group.kind]} 子句，第 ${position + 1} 个`}> 
+            <span tabIndex={disabled ? undefined : 0} onKeyDown={(event) => handleKey(event, placement)} aria-label={`${placement.token.label}，${labels[group.kind]} 子句，第 ${position + 1} 个`}>
               <SqlToken token={placement.token} />
             </span>
             {slotsFor(placement).map((slot) => <button key={slot.slot.id} type="button" disabled={disabled} aria-pressed={selectedSlot?.placementId === placement.id && selectedSlot.slotId === slot.slot.id} onClick={() => onSelectSlot(slot)}>
