@@ -1,0 +1,109 @@
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { App } from '../app/App'
+import { recordSubmission, createInitialProgress, completeChallenge } from '../progress/rules'
+import { PROGRESS_STORAGE_KEY } from '../progress/storage'
+
+const seed = (state = createInitialProgress()) => window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(state))
+const at = (hash: string) => { window.history.replaceState(null, '', `/${hash}`) }
+
+describe('application pages', () => {
+  it('shows exactly one primary continue action on the learning path', () => {
+    at('#/learn')
+    render(<App />)
+    expect(screen.getAllByRole('link', { name: '继续下一关' })).toHaveLength(1)
+    expect(document.querySelectorAll('[data-tone="primary"][data-action="continue-next"]')).toHaveLength(1)
+  })
+
+  it('does not open locked chapters and explains locked exercise and challenge routes', () => {
+    at('#/learn')
+    render(<App />)
+    expect(screen.queryByRole('link', { name: /聚合/ })).not.toBeInTheDocument()
+    expect(screen.getAllByText(/尚未解锁/)).not.toHaveLength(0)
+
+    act(() => {
+      at('#/exercise/grouping/group-1')
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    expect(screen.getByRole('heading', { name: '这一关还未解锁' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '返回学习路径' })).toHaveAttribute('href', '#/learn')
+
+    act(() => {
+      at('#/challenge/filtering')
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    expect(screen.getByRole('heading', { name: '挑战尚未解锁' })).toBeInTheDocument()
+  })
+
+  it('lists only unlocked skills in free practice', () => {
+    at('#/practice')
+    render(<App />)
+    expect(screen.getByText('筛选与排序')).toBeInTheDocument()
+    expect(screen.queryByText('聚合与分组')).not.toBeInTheDocument()
+    expect(screen.queryByText('多表关联')).not.toBeInTheDocument()
+  })
+
+  it('separates pending and mastered mistakes and directs an empty state to learning', () => {
+    at('#/mistakes')
+    render(<App />)
+    expect(screen.getByText('还没有待复习的错题')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '去学习路径' })).toHaveAttribute('href', '#/learn')
+  })
+
+  it('shows populated pending and mastered mistakes in separate sections', () => {
+    let state = recordSubmission(createInitialProgress(), { questionId: 'filter-1', correct: false, localDate: '2026-09-01' })
+    state = recordSubmission(state, { questionId: 'filter-2', correct: false, localDate: '2026-09-01' })
+    state = recordSubmission(state, { questionId: 'filter-2', correct: true, localDate: '2026-09-02' })
+    seed(state)
+    at('#/mistakes')
+    render(<App />)
+    const pending = screen.getByRole('region', { name: '待复习' })
+    const mastered = screen.getByRole('region', { name: '已掌握' })
+    expect(pending).toHaveTextContent('找出高薪员工')
+    expect(mastered).toHaveTextContent('按最新顺序查看已付款订单')
+  })
+
+  it('shows stats and requires confirmation before resetting progress', async () => {
+    const user = userEvent.setup()
+    let state = recordSubmission(createInitialProgress(), { questionId: 'filter-1', correct: true, localDate: '2026-09-01' })
+    state = recordSubmission(state, { questionId: 'filter-2', correct: false, localDate: '2026-09-01' })
+    state = recordSubmission(state, { questionId: 'filter-2', correct: true, localDate: '2026-09-01' })
+    seed(state)
+    at('#/stats')
+    render(<App />)
+    expect(screen.getByTestId('stats-xp')).toHaveTextContent('25')
+    expect(screen.getByTestId('stats-completed')).toHaveTextContent('2')
+    expect(screen.getByTestId('stats-first-try')).toHaveTextContent('1')
+    expect(screen.getByText('筛选与排序 · 2/3')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '重置本地进度' }))
+    expect(screen.getByRole('dialog', { name: '确认重置本地进度' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByTestId('stats-xp')).toHaveTextContent('25')
+
+    await user.click(screen.getByRole('button', { name: '重置本地进度' }))
+    await user.click(screen.getByRole('button', { name: '确认重置' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByTestId('stats-xp')).toHaveTextContent('0')
+  })
+
+  it('renders an unlocked placeholder only for a valid available question', () => {
+    at('#/exercise/filtering/filter-1')
+    render(<App />)
+    expect(screen.getByRole('heading', { name: '找出高薪员工' })).toBeInTheDocument()
+    expect(screen.getByText('练习编辑器将在下一步接入。')).toBeInTheDocument()
+  })
+
+  it('renders challenge placeholder once every chapter question is complete', () => {
+    let state = createInitialProgress()
+    for (const questionId of ['filter-1', 'filter-2', 'filter-3']) state = recordSubmission(state, { questionId, correct: true, localDate: '2026-09-01' })
+    state = completeChallenge(state, 'filtering', '2026-09-02')
+    for (const questionId of ['group-1', 'group-2', 'group-3']) state = recordSubmission(state, { questionId, correct: true, localDate: '2026-09-03' })
+    seed(state)
+    at('#/challenge/grouping')
+    render(<App />)
+    expect(screen.getByRole('heading', { name: '聚合与分组挑战' })).toBeInTheDocument()
+  })
+})

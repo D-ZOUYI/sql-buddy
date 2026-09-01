@@ -1,0 +1,32 @@
+import { course } from '../course'
+import { completedQuestionCount, isChapterChallengeUnlocked, isUnlockedChapter, nextIncompleteQuestion } from '../course/selectors'
+import { useProgress } from '../progress/ProgressProvider'
+import { formatRoute } from '../app/hash-route'
+import { PressableButton } from '../ui/PressableButton'
+import { ProgressBar } from '../ui/ProgressBar'
+
+export const LearnPage = () => {
+  const { state } = useProgress()
+  const next = nextIncompleteQuestion(state)
+  return <section className="learning-path" data-page="learn" aria-labelledby="learn-title">
+    <p className="page-kicker">QUERY PIPELINE</p><h1 id="learn-title">学习路径</h1>
+    {next ? <PressableButton href={formatRoute({ kind: 'exercise', chapterId: next.chapter.id, questionId: next.question.id })} tone="primary" action="continue-next">继续下一关</PressableButton>
+      : <p role="status">当前已解锁内容全部完成，去挑战关解锁下一章。</p>}
+    <ol className="learning-path__chapters">
+      {course.chapters.map((chapter, index) => {
+        const unlocked = isUnlockedChapter(state, chapter.id)
+        const completed = completedQuestionCount(state, chapter.id)
+        const challengeUnlocked = isChapterChallengeUnlocked(state, chapter.id)
+        const challengeCompleted = state.challenges[chapter.id]?.completed === true
+        return <li key={chapter.id} className="learning-path__chapter" data-chapter-state={unlocked ? 'unlocked' : 'locked'}>
+          <p className="learning-path__index">{String(index + 1).padStart(2, '0')}</p>
+          <h2>{unlocked ? <a href={formatRoute({ kind: 'exercise', chapterId: chapter.id, questionId: chapter.questions[0].id })}>{chapter.title}</a> : <span aria-disabled="true">{chapter.title}</span>}</h2>
+          <ProgressBar label={`${chapter.title}进度`} value={completed} total={chapter.questions.length} />
+          <p>{unlocked ? `${completed}/${chapter.questions.length} 题完成` : '尚未解锁'}</p>
+          {unlocked && chapter.questions.map((question) => <a key={question.id} className="learning-path__question font-mono" href={formatRoute({ kind: 'exercise', chapterId: chapter.id, questionId: question.id })}>{question.title}</a>)}
+          {unlocked && <p>{challengeCompleted ? '挑战已完成' : challengeUnlocked ? <a href={formatRoute({ kind: 'challenge', chapterId: chapter.id })}>开启章节挑战</a> : '完成本章题目后解锁挑战'}</p>}
+        </li>
+      })}
+    </ol>
+  </section>
+}

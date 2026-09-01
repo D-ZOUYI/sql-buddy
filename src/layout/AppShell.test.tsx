@@ -1,0 +1,19 @@
+import { render, screen } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { ProgressProvider } from '../progress/ProgressProvider'
+import { AppShell } from './AppShell'
+
+describe('AppShell', () => {
+  it('exposes the same four destinations in named desktop and mobile navigation landmarks', () => {
+    render(<ProgressProvider><AppShell routeKind="learn"><p>内容</p></AppShell></ProgressProvider>)
+
+    const desktop = screen.getByRole('navigation', { name: '桌面主导航' })
+    const mobile = screen.getByRole('navigation', { name: '移动主导航' })
+    const expected = ['学习路径', '自由练习', '错题本', '学习统计']
+    expect(Array.from(desktop.querySelectorAll('a')).map((link) => link.textContent)).toEqual(expected)
+    expect(Array.from(mobile.querySelectorAll('a')).map((link) => link.textContent)).toEqual(expected)
+    expect(screen.getAllByRole('link', { name: '学习路径' }).every((link) => link.getAttribute('aria-current') === 'page')).toBe(true)
+    expect(screen.getByText('SQL搭子')).toBeInTheDocument()
+    expect(screen.getByText('0 XP')).toBeInTheDocument()
+  })
+})

@@ -1,0 +1,22 @@
+import { formatRoute } from '../app/hash-route'
+import { isAccessibleQuestion, questionById } from '../course/selectors'
+import { course } from '../course'
+import { useProgress } from '../progress/ProgressProvider'
+
+const ownerForQuestion = (questionId: string) => course.chapters.find((chapter) => chapter.questions.some((question) => question.id === questionId))
+
+export const MistakesPage = () => {
+  const { state } = useProgress()
+  const entries = Object.entries(state.mistakes).flatMap(([questionId, progress]) => {
+    const question = questionById(questionId)
+    const chapter = ownerForQuestion(questionId)
+    return question && chapter ? [{ question, chapter, progress }] : []
+  })
+  const pending = entries.filter((entry) => entry.progress.status === 'pending')
+  const mastered = entries.filter((entry) => entry.progress.status === 'mastered')
+  return <section data-page="mistakes" aria-labelledby="mistakes-title"><p className="page-kicker">REVIEW QUEUE</p><h1 id="mistakes-title">错题本</h1>
+    <section aria-label="待复习"><h2>待复习</h2>{pending.length === 0 ? <p>还没有待复习的错题</p> : <ul>{pending.map(({ question, chapter }) => <li key={question.id}>{isAccessibleQuestion(state, chapter.id, question.id) ? <a href={formatRoute({ kind: 'exercise', chapterId: chapter.id, questionId: question.id })}>{question.title}</a> : <span>{question.title}（章节尚未解锁）</span>}</li>)}</ul>}</section>
+    <section aria-label="已掌握"><h2>已掌握</h2>{mastered.length === 0 ? <p>完成复习后会显示在这里</p> : <ul>{mastered.map(({ question, chapter }) => <li key={question.id}>{isAccessibleQuestion(state, chapter.id, question.id) ? <a href={formatRoute({ kind: 'exercise', chapterId: chapter.id, questionId: question.id })}>{question.title}</a> : <span>{question.title}（章节尚未解锁）</span>}</li>)}</ul>}</section>
+    {entries.length === 0 && <a href="#/learn">去学习路径</a>}
+  </section>
+}
