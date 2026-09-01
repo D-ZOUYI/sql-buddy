@@ -32,4 +32,16 @@ describe('App', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/learn'))
     expect(screen.getByRole('heading', { name: '学习路径' })).toBeInTheDocument()
   })
+
+  it('renders the exercise composer for an unlocked exercise route while locked routes remain gated', async () => {
+    window.history.replaceState(null, '', '/#/exercise/filtering/filter-1')
+    const { unmount } = render(<App />)
+    expect(screen.getByRole('heading', { name: '找出高薪员工' })).toBeInTheDocument()
+    expect(screen.getByLabelText('答案编辑区')).toBeInTheDocument()
+    unmount()
+
+    window.history.replaceState(null, '', '/#/exercise/grouping/group-1')
+    render(<App />)
+    expect(screen.getByRole('heading', { name: '这一关还未解锁' })).toBeInTheDocument()
+  })
 })

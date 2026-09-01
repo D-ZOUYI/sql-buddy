@@ -1,0 +1,61 @@
+import type { KeyboardEvent } from 'react'
+import { groupForDisplay } from '../composer/composer'
+import type { SemanticSlotState, SqlAnswer, TokenPlacement } from '../composer/types'
+import type { ClauseKind } from '../course'
+import type { ValidationResult } from '../validation/validate-answer'
+import { SqlToken } from '../ui/SqlToken'
+
+const labels: Record<ClauseKind | 'ungrouped', string> = {
+  select: 'SELECT', from: 'FROM', join: 'JOIN', where: 'WHERE', groupBy: 'GROUP BY', having: 'HAVING', orderBy: 'ORDER BY', limit: 'LIMIT', ungrouped: '未归类',
+}
+const statusLabels = { correct: '正确', missing: '缺少', extra: '多余', token: '令牌不匹配', order: '顺序不正确' } as const
+
+export interface SlotSelection { readonly placementId: string; readonly slotId: string; readonly accepts: readonly import('../course').TokenKind[] }
+
+export interface ClauseBoardProps {
+  readonly answer: SqlAnswer
+  readonly disabled?: boolean
+  readonly feedback: ValidationResult | null
+  readonly selectedSlot: SlotSelection | null
+  readonly onMove: (placementId: string, direction: -1 | 1) => void
+  readonly onRemove: (placementId: string) => void
+  readonly onSelectSlot: (slot: SemanticSlotState) => void
+}
+
+const statusFor = (kind: ClauseKind | 'ungrouped', occurrence: number, feedback: ValidationResult | null) => kind === 'ungrouped'
+  ? undefined
+  : feedback?.clauses.filter((clause) => clause.kind === kind)[occurrence]?.status
+
+export const ClauseBoard = ({ answer, disabled = false, feedback, selectedSlot, onMove, onRemove, onSelectSlot }: ClauseBoardProps) => {
+  const slotsFor = (placement: TokenPlacement) => answer.semanticSlots.filter((slot) => slot.semanticPlacementId === placement.id)
+  const handleKey = (event: KeyboardEvent<HTMLSpanElement>, placement: TokenPlacement) => {
+    if (disabled || !event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+    event.preventDefault()
+    onMove(placement.id, event.key === 'ArrowLeft' ? -1 : 1)
+  }
+  return <section className="clause-board" aria-label="答案编辑区">
+    <h2>查询管线</h2>
+    {groupForDisplay(answer).map((group, groupIndex, groups) => {
+      const occurrence = groups.slice(0, groupIndex).filter((candidate) => candidate.kind === group.kind).length
+      const status = statusFor(group.kind, occurrence, feedback)
+      return <section key={`${group.kind}-${groupIndex}`} data-clause={group.kind} data-clause-status={status ?? 'building'}>
+        <h3>{labels[group.kind]} 子句</h3>{status && <p>状态：{statusLabels[status]}</p>}
+        {group.placements.map((placement) => {
+          const position = answer.placements.findIndex((candidate) => candidate.id === placement.id)
+          return <div key={placement.id} data-testid="placed-token" data-placement-id={placement.id}>
+            <span tabIndex={disabled ? undefined : 0} onKeyDown={(event) => handleKey(event, placement)} aria-label={`${placement.token.label}，${labels[group.kind]} 子句，第 ${position + 1} 个`}> 
+              <SqlToken token={placement.token} />
+            </span>
+            {slotsFor(placement).map((slot) => <button key={slot.slot.id} type="button" disabled={disabled} aria-pressed={selectedSlot?.placementId === placement.id && selectedSlot.slotId === slot.slot.id} onClick={() => onSelectSlot(slot)}>
+              {slot.value?.label ?? `${slot.slot.id}（选择）`}
+            </button>)}
+            <button type="button" disabled={disabled || position === 0} onClick={() => onMove(placement.id, -1)}>前移 {placement.token.label}</button>
+            <button type="button" disabled={disabled || position === answer.placements.length - 1} onClick={() => onMove(placement.id, 1)}>后移 {placement.token.label}</button>
+            <button type="button" disabled={disabled} onClick={() => onRemove(placement.id)}>删除 {placement.token.label}</button>
+          </div>
+        })}
+      </section>
+    })}
+    {answer.placements.length === 0 && <p>从令牌库按你的顺序搭建查询。</p>}
+  </section>
+}

@@ -5,6 +5,7 @@ import { LearnPage } from '../pages/LearnPage'
 import { MistakesPage } from '../pages/MistakesPage'
 import { PracticePage } from '../pages/PracticePage'
 import { StatsPage } from '../pages/StatsPage'
+import { ExercisePage } from '../pages/ExercisePage'
 import { ProgressProvider, useProgress } from '../progress/ProgressProvider'
 import { formatRoute, navigateToRoute, readHashRoute, subscribeToHashRoute, type AppRoute } from './hash-route'
 
@@ -30,7 +31,7 @@ const RouteContent = ({ route }: { readonly route: AppRoute }) => {
     const question = chapter?.questions.find((item) => item.id === route.questionId)
     if (!chapter || !question) return <LearnPage />
     if (!isAccessibleQuestion(state, route.chapterId, route.questionId)) return <LockedExercise />
-    return <section data-page="exercise-placeholder"><h1>{question.title}</h1><p>练习编辑器将在下一步接入。</p><ReturnToLearning /></section>
+    return <ExercisePage question={question} chapterId={chapter.id} />
   }
   const chapter = chapterById(route.chapterId)
   if (!chapter) return <LearnPage />

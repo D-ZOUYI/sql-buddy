@@ -1,0 +1,143 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { course } from '../course'
+import { ProgressProvider } from '../progress/ProgressProvider'
+import { ExercisePage } from '../pages/ExercisePage'
+
+const filterOne = course.chapters[0].questions.find((question) => question.id === 'filter-1')!
+const groupOne = course.chapters[1].questions.find((question) => question.id === 'group-1')!
+
+const renderExercise = (question = filterOne) => render(<ProgressProvider><ExercisePage question={question} chapterId={question === groupOne ? 'grouping' : 'filtering'} /></ProgressProvider>)
+const add = async (user: ReturnType<typeof userEvent.setup>, labels: readonly string[]) => {
+  for (const label of labels) await user.click(screen.getByRole('button', { name: `添加 ${label}` }))
+}
+
+describe('ExercisePage', () => {
+  it('adds filter tokens in click order and groups them by their clicked clauses', async () => {
+    const user = userEvent.setup()
+    renderExercise()
+
+    await add(user, ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000'])
+
+    const board = screen.getByLabelText('答案编辑区')
+    expect(within(board).getByRole('heading', { name: 'SELECT 子句' })).toBeInTheDocument()
+    expect(within(board).getByRole('heading', { name: 'FROM 子句' })).toBeInTheDocument()
+    expect(within(board).getByRole('heading', { name: 'WHERE 子句' })).toBeInTheDocument()
+    expect(within(board).getAllByTestId('placed-token').map((element) => within(element).getByTestId('sql-token').textContent)).toEqual([
+      'SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000',
+    ])
+  })
+
+  it('preserves a wrong SELECT field, marks it, and succeeds after replacement', async () => {
+    const user = userEvent.setup()
+    renderExercise()
+    await add(user, ['SELECT', 'department_id', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000'])
+    await user.click(screen.getByRole('button', { name: '检查答案' }))
+
+    const selectGroup = screen.getByRole('heading', { name: 'SELECT 子句' }).parentElement!
+    expect(selectGroup).toHaveAttribute('data-clause-status', 'token')
+    expect(selectGroup).toHaveTextContent('状态：令牌不匹配')
+    expect(screen.getByText(/SELECT 子句的内容或必填项不正确/)).toBeInTheDocument()
+    expect(screen.getAllByTestId('placed-token')[0]).toHaveTextContent('SELECT')
+
+    await user.click(screen.getByRole('button', { name: '删除 department_id' }))
+    await user.click(screen.getByRole('button', { name: '添加 employee_name' }))
+    for (let index = 0; index < 6; index += 1) await user.click(screen.getByRole('button', { name: '前移 employee_name' }))
+    await user.click(screen.getByRole('button', { name: '检查答案' }))
+    expect(screen.getByText('完成！本次获得 10 XP。')).toBeInTheDocument()
+  })
+
+  it('does not silently fix reversed FROM and SELECT clauses', async () => {
+    const user = userEvent.setup()
+    renderExercise()
+    await add(user, ['FROM', 'employees', 'SELECT', 'employee_name', 'WHERE', 'salary', '>', '8000'])
+    await user.click(screen.getByRole('button', { name: '检查答案' }))
+
+    const board = screen.getByLabelText('答案编辑区')
+    expect(within(board).getAllByTestId('placed-token').map((element) => within(element).getByTestId('sql-token').textContent)).toEqual(['FROM', 'employees', 'SELECT', 'employee_name', 'WHERE', 'salary', '>', '8000'])
+    expect(within(board).getByRole('heading', { name: 'FROM 子句' }).parentElement).toHaveAttribute('data-clause-status', 'order')
+    expect(screen.getByText('FROM 子句的位置不正确。')).toBeInTheDocument()
+  })
+
+  it('reveals one hint per click and records it as a mistake', async () => {
+    const user = userEvent.setup()
+    renderExercise()
+    await user.click(screen.getByRole('button', { name: '提示' }))
+    expect(screen.getByText(filterOne.hints[0])).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '提示' })).toBeDisabled()
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem('sql-buddy-progress') ?? '{}').mistakes['filter-1'].status).toBe('pending'))
+  })
+
+  it('reorders placements with arrow controls and the keyboard without crossing boundaries', async () => {
+    const user = userEvent.setup()
+    renderExercise()
+    await add(user, ['SELECT', 'employee_name', 'FROM'])
+    expect(screen.getByRole('button', { name: '前移 SELECT' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '后移 FROM' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: '前移 employee_name' }))
+    expect(screen.getByLabelText(/employee_name，未归类 子句，第 1 个/)).toBeInTheDocument()
+    const from = screen.getByLabelText(/FROM，FROM 子句，第 3 个/)
+    from.focus()
+    fireEvent.keyDown(from, { key: 'ArrowLeft', altKey: true })
+    expect(screen.getByLabelText(/FROM，FROM 子句，第 2 个/)).toBeInTheDocument()
+  })
+
+  it('filters semantic slot choices, supports refilling, and clears its selection after deletion', async () => {
+    const user = userEvent.setup()
+    renderExercise(groupOne)
+    await add(user, ['SELECT', 'department_id', 'COUNT(□)'])
+    await user.click(screen.getByRole('button', { name: 'count-target（选择）' }))
+    expect(screen.getByRole('button', { name: '添加 *' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '添加 department_id' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '添加 *' }))
+    expect(screen.getByRole('button', { name: '*' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '删除 COUNT(□)' }))
+    expect(screen.getByRole('button', { name: '添加 department_id' })).toBeInTheDocument()
+  })
+
+  it('freezes a correct answer, shows first-completion XP, and exposes one next action', async () => {
+    const user = userEvent.setup()
+    renderExercise()
+    await add(user, ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000'])
+    await user.click(screen.getByRole('button', { name: '检查答案' }))
+    expect(screen.getByText('完成！本次获得 15 XP。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '添加 SELECT' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '删除 SELECT' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '检查答案' })).toBeDisabled()
+    expect(screen.getAllByRole('link', { name: '下一步' })).toHaveLength(1)
+    expect(screen.getByRole('link', { name: '下一步' })).toHaveAttribute('href', '#/exercise/filtering/filter-2')
+  })
+
+  it('shows zero XP when a previously completed question is replayed', async () => {
+    const user = userEvent.setup()
+    const first = renderExercise()
+    await add(user, ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000'])
+    await user.click(screen.getByRole('button', { name: '检查答案' }))
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem('sql-buddy-progress') ?? '{}').questions['filter-1'].completed).toBe(true))
+    first.unmount()
+
+    renderExercise()
+    await add(user, ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000'])
+    await user.click(screen.getByRole('button', { name: '检查答案' }))
+    expect(screen.getByText('完成！本次获得 0 XP。')).toBeInTheDocument()
+  })
+
+  it('submits exactly once for one check click and exposes accessible tables and feedback', async () => {
+    const user = userEvent.setup()
+    renderExercise()
+    expect(screen.getByRole('table', { name: 'employees' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '添加 SELECT' })).toBeInTheDocument()
+    expect(screen.getByLabelText('答案反馈')).toHaveAttribute('aria-live', 'polite')
+    await user.click(screen.getByRole('button', { name: '检查答案' }))
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem('sql-buddy-progress') ?? '{}').questions['filter-1'].attempts).toBe(1))
+  })
+
+  it('shows a diagnostic instead of a broken editor for an invalid question configuration', () => {
+    const invalidQuestion = { ...filterOne, acceptedAnswers: [[{ kind: 'select' as const, tokenIds: ['missing-token'] }]] }
+    render(<ProgressProvider><ExercisePage question={invalidQuestion} chapterId="filtering" /></ProgressProvider>)
+    expect(screen.getByText('练习配置无法加载')).toBeInTheDocument()
+    expect(screen.getByText(`题目 ID：${filterOne.id}`)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '返回学习路径' })).toBeInTheDocument()
+  })
+})

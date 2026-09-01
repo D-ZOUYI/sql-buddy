@@ -111,11 +111,11 @@ describe('application pages', () => {
     expect(screen.getByTestId('stats-first-try')).toHaveTextContent('0')
   })
 
-  it('renders an unlocked placeholder only for a valid available question', () => {
+  it('renders an unlocked exercise composer only for a valid available question', () => {
     at('#/exercise/filtering/filter-1')
     render(<App />)
     expect(screen.getByRole('heading', { name: '找出高薪员工' })).toBeInTheDocument()
-    expect(screen.getByText('练习编辑器将在下一步接入。')).toBeInTheDocument()
+    expect(screen.getByLabelText('答案编辑区')).toBeInTheDocument()
   })
 
   it('renders challenge placeholder once every chapter question is complete', () => {
