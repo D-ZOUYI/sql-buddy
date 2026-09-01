@@ -25,4 +25,11 @@ describe('App', () => {
     await waitFor(() => expect(JSON.parse(window.localStorage.getItem(PROGRESS_STORAGE_KEY) ?? '{}').lastRoute).toBe('#/learn'))
     unmount()
   })
+
+  it('rejects an encoded route delimiter and returns to the learning path', async () => {
+    window.history.replaceState(null, '', '/#/exercise/filtering%2Fbad/filter-1')
+    render(<App />)
+    await waitFor(() => expect(window.location.hash).toBe('#/learn'))
+    expect(screen.getByRole('heading', { name: '学习路径' })).toBeInTheDocument()
+  })
 })
