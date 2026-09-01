@@ -47,8 +47,12 @@ export const readHashRoute = (): AppRoute | null => typeof window === 'undefined
 export const navigateToRoute = (route: AppRoute, replace = false): void => {
   if (typeof window === 'undefined') return
   const hash = formatRoute(route)
-  if (replace) window.history.replaceState(null, '', hash)
-  else window.location.hash = hash
+  if (replace) {
+    if (window.location.hash === hash) return
+    const oldURL = window.location.href
+    window.history.replaceState(null, '', hash)
+    window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: window.location.href }))
+  } else window.location.hash = hash
 }
 
 export const subscribeToHashRoute = (listener: (route: AppRoute | null) => void): (() => void) => {
