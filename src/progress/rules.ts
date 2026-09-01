@@ -60,7 +60,7 @@ const updateStreak = (state: ProgressState, localDate: LocalDate): Pick<Progress
 const pendingMistake = (previous: MistakeProgress | undefined, localDate: LocalDate): MistakeProgress => {
   if (previous) {
     if (compareDates(localDate, previous.lastErrorOn) < 0) return previous
-    if (previous.masteredOn && compareDates(localDate, previous.masteredOn) < 0) return previous
+    if (previous.masteredOn && compareDates(localDate, previous.masteredOn) <= 0) return previous
   }
   return {
     status: 'pending',

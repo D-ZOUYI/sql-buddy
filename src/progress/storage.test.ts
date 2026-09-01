@@ -73,6 +73,26 @@ describe('progress storage', () => {
     expect(JSON.parse(adapter.getItem(PROGRESS_STORAGE_KEY) ?? '{}').version).toBe(1)
   })
 
+  it('repairs legacy v1 question records that predate earnedXp without losing progress', () => {
+    const adapter = new MemoryStorage()
+    let legacy = recordSubmission(createInitialProgress(), { questionId: 'filter-1', correct: true, localDate: '2026-09-01' })
+    legacy = recordSubmission(legacy, { questionId: 'filter-1', correct: true, localDate: '2026-09-02' })
+    legacy = recordSubmission(legacy, { questionId: 'filter-2', correct: false, localDate: '2026-09-02' })
+    legacy = recordSubmission(legacy, { questionId: 'filter-2', correct: true, localDate: '2026-09-02' })
+    const rawLegacy = structuredClone(legacy) as unknown as { questions: Record<string, Record<string, unknown>> }
+    for (const question of Object.values(rawLegacy.questions)) delete question.earnedXp
+    adapter.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(rawLegacy))
+
+    const result = createProgressStorage(adapter, () => 100).load()
+
+    expect(result.persistent).toBe(true)
+    expect(result.state.xp).toBe(25)
+    expect(result.state.questions['filter-1'].earnedXp).toBe(15)
+    expect(result.state.questions['filter-2'].earnedXp).toBe(10)
+    expect(isProgressState(result.state)).toBe(true)
+    expect(JSON.parse(adapter.getItem(PROGRESS_STORAGE_KEY) ?? '{}').questions['filter-1'].earnedXp).toBe(15)
+  })
+
   it('backs up corrupt JSON before clearing it and returns a fresh state', () => {
     const adapter = new MemoryStorage()
     adapter.setItem(PROGRESS_STORAGE_KEY, '{not json')

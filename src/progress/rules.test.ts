@@ -142,4 +142,14 @@ describe('progress rules', () => {
     expect(backdatedHint.mistakes['filter-1']).toEqual(hinted.mistakes['filter-1'])
     expect(backdatedError.mistakes['filter-1']).toEqual(mastered.mistakes['filter-1'])
   })
+
+  it('does not reopen a mastered mistake on the mastery date', () => {
+    const hinted = recordHint(createInitialProgress(), 'filter-1', '2026-09-01')
+    const mastered = recordSubmission(hinted, { questionId: 'filter-1', correct: true, localDate: '2026-09-02' })
+    const sameDayHint = recordHint(mastered, 'filter-1', '2026-09-02')
+    const sameDayError = recordSubmission(mastered, { questionId: 'filter-1', correct: false, localDate: '2026-09-02' })
+
+    expect(sameDayHint.mistakes['filter-1']).toEqual(mastered.mistakes['filter-1'])
+    expect(sameDayError.mistakes['filter-1']).toEqual(mastered.mistakes['filter-1'])
+  })
 })

@@ -13,6 +13,7 @@ const chapters = course.chapters.map((chapter) => ({ id: chapter.id, questionIds
 const knownQuestionIds = new Set(chapters.flatMap((chapter) => chapter.questionIds))
 const knownChapterIds = new Set(chapters.map((chapter) => chapter.id))
 const chapterIndexById = new Map(chapters.map((chapter, index) => [chapter.id, index]))
+const questionIndexById = new Map(chapters.flatMap((chapter) => chapter.questionIds).map((id, index) => [id, index]))
 
 const isQuestion = (value: unknown): value is QuestionProgress => isRecord(value)
   && isNonNegativeInteger(value.attempts)
@@ -118,6 +119,40 @@ const migrateVersionZero = (legacy: Record<string, unknown>): ProgressState => {
   }
 }
 
+const repairLegacyVersionOne = (legacy: Record<string, unknown>): ProgressState | null => {
+  if (legacy.version !== 1 || !isRecord(legacy.questions) || !isNonNegativeInteger(legacy.xp)) return null
+  const entries = Object.entries(legacy.questions)
+  if (entries.length === 0 || !entries.every(([, question]) => isRecord(question) && !('earnedXp' in question))) return null
+
+  const completed = entries
+    .filter(([, question]) => isRecord(question) && question.completed === true)
+    .sort(([leftId], [rightId]) => (questionIndexById.get(leftId) ?? Number.MAX_SAFE_INTEGER) - (questionIndexById.get(rightId) ?? Number.MAX_SAFE_INTEGER))
+  const baseXp = completed.length * 10
+  const bonusXp = legacy.xp - baseXp
+  if (bonusXp < 0 || bonusXp > completed.length * 5 || bonusXp % 5 !== 0) return null
+
+  const guaranteedBonusIds = new Set(completed
+    .filter(([, question]) => isRecord(question) && question.attempts === 1)
+    .map(([id]) => id))
+  const desiredBonusCount = bonusXp / 5
+  if (desiredBonusCount < guaranteedBonusIds.size) return null
+  let remainingBonuses = desiredBonusCount - guaranteedBonusIds.size
+  const bonusIds = new Set(guaranteedBonusIds)
+  for (const [id] of completed) {
+    if (bonusIds.has(id) || remainingBonuses === 0) continue
+    bonusIds.add(id)
+    remainingBonuses -= 1
+  }
+  if (remainingBonuses !== 0) return null
+
+  const questions = Object.fromEntries(entries.map(([id, question]) => {
+    if (!isRecord(question)) return [id, question]
+    return [id, { ...question, earnedXp: question.completed === true ? (bonusIds.has(id) ? 15 : 10) : 0 }]
+  }))
+  const repaired: unknown = { ...legacy, questions }
+  return isProgressState(repaired) ? repaired : null
+}
+
 export interface ProgressStorage {
   load(): ProgressPersistence
   save(state: ProgressState): ProgressPersistence
@@ -172,6 +207,14 @@ export const createProgressStorage = (adapter: StorageLike | undefined, now: () 
     if (isProgressState(parsed)) {
       state = parsed
       return result()
+    }
+    if (isRecord(parsed) && parsed.version === 1) {
+      const repaired = repairLegacyVersionOne(parsed)
+      if (repaired) {
+        state = repaired
+        if (persistent) disableOnError(() => adapter.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(state)))
+        return result()
+      }
     }
     if (isRecord(parsed) && parsed.version === 0) {
       state = migrateVersionZero(parsed)
