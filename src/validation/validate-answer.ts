@@ -104,16 +104,19 @@ const normalizeActualClause = (
   }),
 })
 
-const feedback = (kind: ClauseKind, status: ClauseStatus, question: SqlQuestion): string => {
-  const explanation = question.explanations[kind]
-  const suffix = explanation ? ` ${explanation}` : ''
+const feedback = (
+  kind: ClauseKind,
+  status: ClauseStatus,
+  question: SqlQuestion,
+  includeTokenExplanation = false,
+): string => {
   const label = clauseName[kind]
   switch (status) {
-    case 'correct': return `${label} 子句正确。${suffix}`
-    case 'missing': return `缺少 ${label} 子句。${suffix}`
-    case 'extra': return `多余或不被接受的 ${label} 子句。${suffix}`
-    case 'token': return `${label} 子句的内容或必填项不正确。${suffix}`
-    case 'order': return `${label} 子句的位置不正确。${suffix}`
+    case 'correct': return `${label} 子句正确。`
+    case 'missing': return `缺少 ${label} 子句。`
+    case 'extra': return `多余或不被接受的 ${label} 子句。`
+    case 'token': return `${label} 子句的内容或必填项不正确。${includeTokenExplanation && question.explanations[kind] ? ` ${question.explanations[kind]}` : ''}`
+    case 'order': return `${label} 子句的位置不正确。`
   }
 }
 
@@ -161,14 +164,24 @@ const evaluatePattern = (
     }
   }
 
-  const clauses: ValidationResult['clauses'] = expected.map((clause, expectedIndex) => {
+  const assessedClauses = expected.map((clause, expectedIndex) => {
     const actualIndex = assignments[expectedIndex]
     const status: ClauseStatus = actualIndex === null
       ? 'missing'
       : sameSequence(clause.sequence, actual[actualIndex].sequence)
         ? orderAffected.has(expectedIndex) ? 'order' : 'correct'
         : 'token'
-    return { kind: clause.kind, status, message: feedback(clause.kind, status, question) }
+    return { kind: clause.kind, status }
+  })
+
+  let tokenExplanationUsed = false
+  const clauses: ValidationResult['clauses'] = assessedClauses.map((clause) => {
+    const includeTokenExplanation = clause.status === 'token' && !tokenExplanationUsed && Boolean(question.explanations[clause.kind])
+    if (includeTokenExplanation) tokenExplanationUsed = true
+    return {
+      ...clause,
+      message: feedback(clause.kind, clause.status, question, includeTokenExplanation),
+    }
   })
 
   for (const [actualIndex, clause] of actual.entries()) {

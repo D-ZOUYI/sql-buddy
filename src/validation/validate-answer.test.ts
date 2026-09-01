@@ -84,7 +84,23 @@ describe('validateAnswer', () => {
     expect(result.correct).toBe(false)
     expect(result.matchedPatternIndex).toBe(0)
     expect(result.clauses).toContainEqual(expect.objectContaining({ kind: 'where', status: 'missing' }))
-    expect(result.clauses.find((clause) => clause.kind === 'where')?.message).toContain(source.explanations.where)
+  })
+
+  it('does not reveal a production answer through missing-clause feedback', () => {
+    const source = question('filter-1')
+
+    const result = validateAnswer(emptyAnswer(), source)
+    const feedback = result.clauses.map((clause) => clause.message).join(' ')
+
+    expect(result.clauses.map(({ kind, status }) => ({ kind, status }))).toEqual([
+      { kind: 'select', status: 'missing' },
+      { kind: 'from', status: 'missing' },
+      { kind: 'where', status: 'missing' },
+    ])
+    expect(feedback).toContain('SELECT')
+    expect(feedback).toContain('FROM')
+    expect(feedback).toContain('WHERE')
+    expect(feedback).not.toMatch(/employee_name|employees|salary|8000/)
   })
 
   it('reports an unaccepted ORDER BY clause as extra', () => {
@@ -110,6 +126,31 @@ describe('validateAnswer', () => {
     const result = validateAnswer(answer, source)
 
     expect(result.clauses).toContainEqual(expect.objectContaining({ kind: 'select', status: 'token' }))
+  })
+
+  it('limits configured explanations to one token error without reconstructing a production answer', () => {
+    const source = question('filter-1')
+    const valid = answerForPattern(source)
+    const answer: SqlAnswer = {
+      ...valid,
+      placements: valid.placements.map((placement) => {
+        if (placement.token.id === 'employee-name') return { ...placement, token: token(source, 'department-id') }
+        if (placement.token.id === 'employees-table') return { ...placement, token: token(source, 'department-id') }
+        if (placement.token.id === 'salary-field') return { ...placement, token: token(source, 'department-id') }
+        return placement
+      }),
+    }
+
+    const result = validateAnswer(answer, source)
+    const tokenMessages = result.clauses.filter((clause) => clause.status === 'token').map((clause) => clause.message)
+    const feedback = result.clauses.map((clause) => clause.message).join(' ')
+    const explanationCount = Object.values(source.explanations)
+      .filter((explanation): explanation is string => Boolean(explanation))
+      .filter((explanation) => tokenMessages.some((message) => message.includes(explanation))).length
+
+    expect(tokenMessages).toHaveLength(3)
+    expect(explanationCount).toBeLessThanOrEqual(1)
+    expect(feedback).not.toMatch(/employee_name|employees|salary|8000/)
   })
 
   it('reports matching SELECT and FROM clauses placed in reverse order', () => {
