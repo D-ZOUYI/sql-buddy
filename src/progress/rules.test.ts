@@ -74,6 +74,19 @@ describe('progress rules', () => {
     expect(completeChallenge(state, 'filtering', '2026-9-01')).toBe(state)
   })
 
+  it('rejects unknown question submissions and hints without changing state', () => {
+    const state = createInitialProgress()
+
+    const unknownCorrect = recordSubmission(state, { questionId: 'not-in-course', correct: true, localDate: '2026-09-01' })
+    const unknownIncorrect = recordSubmission(state, { questionId: 'not-in-course', correct: false, localDate: '2026-09-01' })
+    const unknownHint = recordHint(state, 'not-in-course', '2026-09-01')
+
+    expect(unknownCorrect).toBe(state)
+    expect(unknownIncorrect).toBe(state)
+    expect(unknownHint).toBe(state)
+    expect(state).toMatchObject({ xp: 0, questions: {}, mistakes: {} })
+  })
+
   it('keeps input state immutable', () => {
     const state = createInitialProgress()
     const next = recordSubmission(state, { questionId: 'filter-1', correct: true, localDate: '2026-09-01' })

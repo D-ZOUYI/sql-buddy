@@ -13,6 +13,7 @@ const courseChapters = course.chapters.map((chapter) => ({
   id: chapter.id,
   questionIds: chapter.questions.map((question) => question.id),
 }))
+const knownQuestionIds = new Set(courseChapters.flatMap((chapter) => chapter.questionIds))
 
 const dateParts = (value: LocalDate): [number, number, number] | null => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
@@ -82,7 +83,7 @@ export const createInitialProgress = (): ProgressState => ({
 })
 
 export const recordSubmission = (state: ProgressState, event: SubmissionEvent): ProgressState => {
-  if (!event.questionId || !isValidLocalDate(event.localDate)) return state
+  if (!knownQuestionIds.has(event.questionId) || !isValidLocalDate(event.localDate)) return state
 
   const previousQuestion = state.questions[event.questionId] ?? INITIAL_QUESTION
   const previousOnDate = previousQuestion.submissionsByDate[event.localDate] ?? 0
@@ -116,7 +117,7 @@ export const recordSubmission = (state: ProgressState, event: SubmissionEvent): 
 }
 
 export const recordHint = (state: ProgressState, questionId: string, localDate: LocalDate): ProgressState => {
-  if (!questionId || !isValidLocalDate(localDate)) return state
+  if (!knownQuestionIds.has(questionId) || !isValidLocalDate(localDate)) return state
   return { ...state, mistakes: { ...state.mistakes, [questionId]: pendingMistake(state.mistakes[questionId], localDate) } }
 }
 

@@ -52,7 +52,13 @@ export const navigateToRoute = (route: AppRoute, replace = false): void => {
 }
 
 export const subscribeToHashRoute = (listener: (route: AppRoute | null) => void): (() => void) => {
-  const handler = () => listener(readHashRoute())
+  let lastHash = window.location.hash
+  const handler = () => {
+    const hash = window.location.hash
+    if (hash === lastHash) return
+    lastHash = hash
+    listener(readHashRoute())
+  }
   window.addEventListener('hashchange', handler)
   return () => window.removeEventListener('hashchange', handler)
 }
