@@ -26,6 +26,21 @@ describe('ordered SQL token composer', () => {
     expect(answer.placements[0].id).not.toBe(answer.placements[1].id)
   })
 
+  it('allocates an unused placement ID when a hydrated answer has a stale counter', () => {
+    const field = token('employee-name', { kind: 'field' })
+    const hydrated = {
+      ...emptyAnswer(),
+      placements: [{ id: 'placement-1', token: field }],
+      nextPlacementId: 1,
+    }
+    const answer = addToken(hydrated, field)
+    const afterRemoval = removePlacement(answer, 'placement-1')
+
+    expect(answer.placements.map((placement) => placement.id)).toEqual(['placement-1', 'placement-2'])
+    expect(answer.nextPlacementId).toBe(3)
+    expect(afterRemoval.placements.map((placement) => placement.id)).toEqual(['placement-2'])
+  })
+
   it('removes only the placement selected by placement ID', () => {
     const field = token('employee-name', { kind: 'field' })
     const answer = addToken(addToken(emptyAnswer(), field), field)
@@ -90,6 +105,75 @@ describe('ordered SQL token composer', () => {
       allowedKinds: ['field'],
     })
     expect(answer.semanticSlots[0].value).toBeNull()
+  })
+
+  it('does not mutate inputs during successful add, move, fill, or removal operations', () => {
+    const count = token('count', {
+      kind: 'semantic',
+      slots: [{ id: 'target', accepts: ['field'] }],
+    })
+    const field = token('employee-id', { kind: 'field' })
+    const empty = emptyAnswer()
+    const answer = addToken(empty, count)
+    const answerWithField = addToken(answer, field)
+    const beforeMove = structuredClone(answerWithField)
+    const moved = movePlacement(answerWithField, answerWithField.placements[0].id, 1)
+    const beforeFill = structuredClone(moved)
+    const filled = fillSemanticSlot(moved, moved.placements[1].id, 'target', field)
+    if (!filled.accepted) throw new Error('expected compatible slot fill')
+    const beforeRemoval = structuredClone(filled.answer)
+    const removed = removePlacement(filled.answer, moved.placements[1].id)
+
+    expect(empty).toEqual(emptyAnswer())
+    expect(empty.placements).not.toBe(answer.placements)
+    expect(answerWithField).toEqual(beforeMove)
+    expect(moved).toEqual(beforeFill)
+    expect(filled.answer).toEqual(beforeRemoval)
+    expect(removed.placements).toEqual([{ id: 'placement-2', token: field }])
+  })
+
+  it('removes semantic slot state with its semantic placement without mutating the source answer', () => {
+    const count = token('count', {
+      kind: 'semantic',
+      slots: [{ id: 'target', accepts: ['field'] }],
+    })
+    const answer = addToken(emptyAnswer(), count)
+    const beforeRemoval = structuredClone(answer)
+    const removed = removePlacement(answer, answer.placements[0].id)
+
+    expect(answer).toEqual(beforeRemoval)
+    expect(removed.semanticSlots).toEqual([])
+  })
+
+  it('rejects unknown semantic slots without mutating the answer', () => {
+    const count = token('count', {
+      kind: 'semantic',
+      slots: [{ id: 'target', accepts: ['field'] }],
+    })
+    const answer = addToken(emptyAnswer(), count)
+    const beforeFill = structuredClone(answer)
+    const result = fillSemanticSlot(answer, answer.placements[0].id, 'missing', token('employee-id', { kind: 'field' }))
+
+    expect(result).toEqual({ accepted: false, answer, reason: 'unknown-semantic-slot' })
+    expect(answer).toEqual(beforeFill)
+  })
+
+  it('stores immutable snapshots of source tokens and their nested slots', () => {
+    const count = token('count', {
+      kind: 'semantic',
+      slots: [{ id: 'target', accepts: ['field'] }],
+    })
+    const field = token('employee-id', { kind: 'field' })
+    const answer = addToken(emptyAnswer(), count)
+    count.label = 'changed source'
+    count.slots?.[0].accepts.push('operator')
+    const result = fillSemanticSlot(answer, answer.placements[0].id, 'target', field)
+    if (!result.accepted) throw new Error('expected compatible slot fill')
+    field.label = 'changed field source'
+
+    expect(answer.placements[0].token.label).toBe('count')
+    expect(answer.semanticSlots[0].slot.accepts).toEqual(['field'])
+    expect(result.answer.semanticSlots[0].value?.label).toBe('employee-id')
   })
 
   it('groups display clauses without changing flattened placement order', () => {

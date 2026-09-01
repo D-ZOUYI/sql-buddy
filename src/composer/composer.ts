@@ -1,33 +1,88 @@
-import type { SqlTokenDefinition } from '../course'
-import type { DisplayGroup, SlotFillResult, SqlAnswer } from './types'
+import type { ClauseKind, SqlTokenDefinition, TokenKind } from '../course'
+import type {
+  DisplayGroup,
+  SemanticSlot,
+  SemanticSlotState,
+  SlotFillResult,
+  SqlAnswer,
+  StoredSqlTokenDefinition,
+  TokenPlacement,
+} from './types'
 
-export const emptyAnswer = (): SqlAnswer => ({
-  placements: [],
-  semanticSlots: [],
-  nextPlacementId: 1,
+type TokenSnapshotSource = {
+  id: string
+  label: string
+  kind: TokenKind
+  startsClause?: ClauseKind
+  slots?: readonly { id: string; accepts: readonly TokenKind[] }[]
+  distractor?: boolean
+}
+
+const snapshotSlot = (slot: { id: string; accepts: readonly TokenKind[] }): SemanticSlot => Object.freeze({
+  id: slot.id,
+  accepts: Object.freeze([...slot.accepts]),
 })
 
-export const addToken = (answer: SqlAnswer, token: SqlTokenDefinition): SqlAnswer => ({
-  ...answer,
-  placements: [...answer.placements, { id: `placement-${answer.nextPlacementId}`, token }],
-  semanticSlots: [
-    ...answer.semanticSlots,
-    ...(token.kind === 'semantic'
-      ? (token.slots ?? []).map((slot) => ({
-          semanticPlacementId: `placement-${answer.nextPlacementId}`,
-          slot,
-          value: null,
-        }))
-      : []),
-  ],
-  nextPlacementId: answer.nextPlacementId + 1,
+const snapshotToken = (token: TokenSnapshotSource): StoredSqlTokenDefinition => Object.freeze({
+  id: token.id,
+  label: token.label,
+  kind: token.kind,
+  ...(token.startsClause ? { startsClause: token.startsClause } : {}),
+  ...(token.slots ? { slots: Object.freeze(token.slots.map(snapshotSlot)) } : {}),
+  ...(token.distractor === undefined ? {} : { distractor: token.distractor }),
 })
 
-export const removePlacement = (answer: SqlAnswer, placementId: string): SqlAnswer => ({
-  ...answer,
-  placements: answer.placements.filter((placement) => placement.id !== placementId),
-  semanticSlots: answer.semanticSlots.filter((slot) => slot.semanticPlacementId !== placementId),
+const snapshotPlacement = (placement: TokenPlacement): TokenPlacement => Object.freeze({
+  id: placement.id,
+  token: snapshotToken(placement.token),
 })
+
+const snapshotSlotState = (slotState: SemanticSlotState): SemanticSlotState => Object.freeze({
+  semanticPlacementId: slotState.semanticPlacementId,
+  slot: snapshotSlot(slotState.slot),
+  value: slotState.value ? snapshotToken(slotState.value) : null,
+})
+
+const createAnswer = (
+  placements: readonly TokenPlacement[],
+  semanticSlots: readonly SemanticSlotState[],
+  nextPlacementId: number,
+): SqlAnswer => Object.freeze({
+  placements: Object.freeze(placements.map(snapshotPlacement)),
+  semanticSlots: Object.freeze(semanticSlots.map(snapshotSlotState)),
+  nextPlacementId,
+})
+
+const nextAvailablePlacementId = (answer: SqlAnswer): number => {
+  const existingIds = new Set(answer.placements.map((placement) => placement.id))
+  let candidate = Math.max(1, answer.nextPlacementId)
+  while (existingIds.has(`placement-${candidate}`)) candidate += 1
+  return candidate
+}
+
+export const emptyAnswer = (): SqlAnswer => createAnswer([], [], 1)
+
+export const addToken = (answer: SqlAnswer, token: SqlTokenDefinition): SqlAnswer => {
+  const placementNumber = nextAvailablePlacementId(answer)
+  const placementId = `placement-${placementNumber}`
+  const tokenSnapshot = snapshotToken(token)
+  const placement: TokenPlacement = { id: placementId, token: tokenSnapshot }
+  const newSlots: SemanticSlotState[] = tokenSnapshot.kind === 'semantic'
+    ? (tokenSnapshot.slots ?? []).map((slot) => ({ semanticPlacementId: placementId, slot, value: null }))
+    : []
+
+  return createAnswer(
+    [...answer.placements, placement],
+    [...answer.semanticSlots, ...newSlots],
+    placementNumber + 1,
+  )
+}
+
+export const removePlacement = (answer: SqlAnswer, placementId: string): SqlAnswer => createAnswer(
+  answer.placements.filter((placement) => placement.id !== placementId),
+  answer.semanticSlots.filter((slot) => slot.semanticPlacementId !== placementId),
+  answer.nextPlacementId,
+)
 
 export const movePlacement = (answer: SqlAnswer, placementId: string, direction: -1 | 1): SqlAnswer => {
   const index = answer.placements.findIndex((placement) => placement.id === placementId)
@@ -36,7 +91,7 @@ export const movePlacement = (answer: SqlAnswer, placementId: string, direction:
 
   const placements = [...answer.placements]
   ;[placements[index], placements[targetIndex]] = [placements[targetIndex], placements[index]]
-  return { ...answer, placements }
+  return createAnswer(placements, answer.semanticSlots, answer.nextPlacementId)
 }
 
 export const fillSemanticSlot = (
@@ -62,17 +117,18 @@ export const fillSemanticSlot = (
 
   return {
     accepted: true,
-    answer: {
-      ...answer,
-      semanticSlots: answer.semanticSlots.map((slot) =>
-        slot === slotState ? { ...slot, value } : slot,
+    answer: createAnswer(
+      answer.placements,
+      answer.semanticSlots.map((slot) =>
+        slot === slotState ? { ...slot, value: snapshotToken(value) } : slot,
       ),
-    },
+      answer.nextPlacementId,
+    ),
   }
 }
 
-export const groupForDisplay = (answer: SqlAnswer): DisplayGroup[] => {
-  const groups: DisplayGroup[] = []
+export const groupForDisplay = (answer: SqlAnswer): readonly DisplayGroup[] => {
+  const groups: Array<{ kind: ClauseKind | 'ungrouped'; placements: TokenPlacement[] }> = []
 
   for (const placement of answer.placements) {
     if (placement.token.startsClause) {
@@ -88,5 +144,8 @@ export const groupForDisplay = (answer: SqlAnswer): DisplayGroup[] => {
     }
   }
 
-  return groups
+  return Object.freeze(groups.map((group) => Object.freeze({
+    kind: group.kind,
+    placements: Object.freeze([...group.placements]),
+  })))
 }
