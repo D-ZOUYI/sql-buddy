@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createInitialProgress, recordSubmission } from './rules'
-import { PROGRESS_STORAGE_KEY, createProgressStorage } from './storage'
+import { PROGRESS_STORAGE_KEY, createProgressStorage, isProgressState } from './storage'
 import type { StorageLike } from './types'
 
 class MemoryStorage implements StorageLike {
@@ -15,6 +15,20 @@ class ThrowingStorage implements StorageLike {
   getItem(_key: string): string | null { throw new Error('unavailable') }
   setItem(_key: string, _value: string): void { throw new Error('unavailable') }
   removeItem(_key: string): void { throw new Error('unavailable') }
+}
+
+class BackupFailureStorage extends MemoryStorage {
+  removeCalls = 0
+
+  override setItem(key: string, value: string) {
+    if (key.startsWith(`${PROGRESS_STORAGE_KEY}-corrupt-`)) throw new Error('backup unavailable')
+    super.setItem(key, value)
+  }
+
+  override removeItem(key: string) {
+    this.removeCalls += 1
+    super.removeItem(key)
+  }
 }
 
 describe('progress storage', () => {
@@ -32,13 +46,13 @@ describe('progress storage', () => {
     const adapter = new MemoryStorage()
     adapter.setItem(PROGRESS_STORAGE_KEY, JSON.stringify({
       version: 0,
-      xp: 25,
+      xp: 45,
       streak: 3,
       lastLearningDate: '2026-09-01',
-      questionAttempts: { 'filter-1': 2 },
-      completedQuestions: ['filter-1'],
-      completedChallenges: ['filtering'],
-      mistakes: ['group-1'],
+      questionAttempts: { 'filter-1': 0, 'filter-2': 2, 'unknown-question': 8 },
+      completedQuestions: ['filter-1', 'filter-2', 'filter-3', 'unknown-question'],
+      completedChallenges: ['filtering', 'unknown-chapter'],
+      mistakes: ['group-1', 'unknown-question'],
       lastRoute: '/chapter/filtering',
     }))
 
@@ -46,12 +60,16 @@ describe('progress storage', () => {
 
     expect(result.persistent).toBe(true)
     expect(result.state.version).toBe(1)
-    expect(result.state.xp).toBe(25)
+    expect(result.state.xp).toBe(45)
     expect(result.state.streak).toBe(3)
-    expect(result.state.questions['filter-1']).toMatchObject({ attempts: 2, completed: true, firstCompletedOn: '2026-09-01' })
+    expect(result.state.questions['filter-1']).toMatchObject({ attempts: 1, completed: true, firstCompletedOn: '2026-09-01', submissionsByDate: { '2026-09-01': 1 } })
+    expect(result.state.questions['filter-2']).toMatchObject({ attempts: 2, completed: true, submissionsByDate: { '2026-09-01': 2 } })
+    expect(result.state.questions['unknown-question']).toBeUndefined()
     expect(result.state.challenges.filtering).toEqual({ completed: true, completedOn: '2026-09-01' })
     expect(result.state.mistakes['group-1']).toEqual({ status: 'pending', firstErrorOn: '2026-09-01', lastErrorOn: '2026-09-01', masteredOn: null })
+    expect(result.state.mistakes['unknown-question']).toBeUndefined()
     expect(result.state.lastRoute).toBe('/chapter/filtering')
+    expect(isProgressState(result.state)).toBe(true)
     expect(JSON.parse(adapter.getItem(PROGRESS_STORAGE_KEY) ?? '{}').version).toBe(1)
   })
 
@@ -75,6 +93,54 @@ describe('progress storage', () => {
 
     expect(adapter.getItem('sql-buddy-progress-corrupt-2345')).toBe(invalid)
     expect(adapter.getItem(PROGRESS_STORAGE_KEY)).toBeNull()
+  })
+
+  it('leaves corrupt primary state untouched when its backup cannot be written', () => {
+    const adapter = new BackupFailureStorage()
+    const invalid = JSON.stringify({ version: 1, xp: 'many' })
+    adapter.setItem(PROGRESS_STORAGE_KEY, invalid)
+
+    const result = createProgressStorage(adapter, () => 3456).load()
+
+    expect(result).toEqual({ state: createInitialProgress(), persistent: false })
+    expect(adapter.getItem(PROGRESS_STORAGE_KEY)).toBe(invalid)
+    expect(adapter.removeCalls).toBe(0)
+  })
+
+  it('rejects unknown IDs and impossible v1 cross-field combinations', () => {
+    const valid = recordSubmission(createInitialProgress(), { questionId: 'filter-1', correct: true, localDate: '2026-09-01' })
+    const unknownQuestion = structuredClone(valid) as unknown as Record<string, unknown>
+    ;(unknownQuestion.questions as Record<string, unknown>)['unknown-question'] = valid.questions['filter-1']
+    const unknownMistake = structuredClone(valid) as unknown as Record<string, unknown>
+    ;(unknownMistake.mistakes as Record<string, unknown>)['unknown-question'] = { status: 'pending', firstErrorOn: '2026-09-01', lastErrorOn: '2026-09-01', masteredOn: null }
+    const unknownChallenge = structuredClone(valid) as unknown as Record<string, unknown>
+    ;(unknownChallenge.challenges as Record<string, unknown>)['unknown-chapter'] = { completed: true, completedOn: '2026-09-01' }
+    const attemptsMismatch = structuredClone(valid) as unknown as Record<string, unknown>
+    ;((attemptsMismatch.questions as Record<string, Record<string, unknown>>)['filter-1']).attempts = 2
+    const incompleteWithCompletionDate = structuredClone(valid) as unknown as Record<string, unknown>
+    Object.assign((incompleteWithCompletionDate.questions as Record<string, Record<string, unknown>>)['filter-1'], { completed: false, firstCompletedOn: '2026-09-01' })
+    const badMistake = structuredClone(valid) as unknown as Record<string, unknown>
+    ;(badMistake.mistakes as Record<string, unknown>)['filter-1'] = { status: 'mastered', firstErrorOn: '2026-09-02', lastErrorOn: '2026-09-01', masteredOn: '2026-09-01' }
+    const pendingWithMasteredDate = structuredClone(valid) as unknown as Record<string, unknown>
+    ;(pendingWithMasteredDate.mistakes as Record<string, unknown>)['filter-1'] = { status: 'pending', firstErrorOn: '2026-09-01', lastErrorOn: '2026-09-01', masteredOn: '2026-09-02' }
+    const impossibleChallenge = structuredClone(valid) as unknown as Record<string, unknown>
+    ;(impossibleChallenge.challenges as Record<string, unknown>).filtering = { completed: true, completedOn: '2026-09-01' }
+    const invalidGlobal = structuredClone(valid) as unknown as Record<string, unknown>
+    invalidGlobal.xp = 11
+    const invalidStreakDate = structuredClone(valid) as unknown as Record<string, unknown>
+    invalidStreakDate.streak = 0
+
+    expect(isProgressState(valid)).toBe(true)
+    expect(isProgressState(unknownQuestion)).toBe(false)
+    expect(isProgressState(unknownMistake)).toBe(false)
+    expect(isProgressState(unknownChallenge)).toBe(false)
+    expect(isProgressState(attemptsMismatch)).toBe(false)
+    expect(isProgressState(incompleteWithCompletionDate)).toBe(false)
+    expect(isProgressState(badMistake)).toBe(false)
+    expect(isProgressState(pendingWithMasteredDate)).toBe(false)
+    expect(isProgressState(impossibleChallenge)).toBe(false)
+    expect(isProgressState(invalidGlobal)).toBe(false)
+    expect(isProgressState(invalidStreakDate)).toBe(false)
   })
 
   it('keeps corrupt backups when reset removes the primary state', () => {

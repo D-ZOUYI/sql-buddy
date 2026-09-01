@@ -1,5 +1,5 @@
-import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
-import { completeChallenge, recordHint, recordSubmission } from './rules'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { completeChallenge, createInitialProgress, recordHint, recordSubmission } from './rules'
 import { createProgressStorage, type ProgressStorage } from './storage'
 import type { ProgressPersistence, ProgressState, StorageLike } from './types'
 
@@ -25,6 +25,15 @@ export interface ProgressProviderProps {
   readonly clock?: () => Date
 }
 
+type PersistenceOperation = {
+  readonly revision: number
+  readonly kind: 'save' | 'reset'
+}
+
+type ProviderState = ProgressPersistence & {
+  readonly operation: PersistenceOperation | null
+}
+
 const ProgressContext = createContext<ProgressContextValue | null>(null)
 
 const defaultClock = (): Date => new Date()
@@ -45,29 +54,74 @@ const localDate = (date: Date): string => {
 }
 
 export const ProgressProvider = ({ children, storage, clock = defaultClock }: ProgressProviderProps) => {
+  const clockRef = useRef(clock)
+  clockRef.current = clock
   const storeRef = useRef<ProgressStorage | null>(null)
   if (storeRef.current === null) {
     storeRef.current = createProgressStorage(storage ?? defaultStorage(), () => clock().getTime())
   }
   const store = storeRef.current
-  const [persistence, setPersistence] = useState<ProgressPersistence>(() => store.load())
+  const revisionRef = useRef(0)
+  const persistedRevisionRef = useRef(0)
+  const [persistence, setPersistence] = useState<ProviderState>(() => ({ ...store.load(), operation: null }))
 
-  const transition = (update: (state: ProgressState, today: string) => ProgressState) => {
-    setPersistence((current) => store.save(update(current.state, localDate(clock()))))
-  }
-  const actions: ProgressActions = {
-    submit: (questionId, correct) => transition((state, today) => recordSubmission(state, { questionId, correct, localDate: today })),
-    hint: (questionId) => transition((state, today) => recordHint(state, questionId, today)),
-    completeChallenge: (chapterId) => transition((state, today) => completeChallenge(state, chapterId, today)),
-    setLastRoute: (route) => transition((state) => state.lastRoute === route ? state : { ...state, lastRoute: route }),
-  }
+  const transition = useCallback((update: (state: ProgressState, today: string) => ProgressState) => {
+    const today = localDate(clockRef.current())
+    const revision = revisionRef.current + 1
+    revisionRef.current = revision
+    setPersistence((current) => {
+      const state = update(current.state, today)
+      if (state === current.state) return current
+      return { ...current, state, operation: { revision, kind: 'save' } }
+    })
+  }, [])
+
+  const submit = useCallback((questionId: string, correct: boolean) => {
+    transition((state, today) => recordSubmission(state, { questionId, correct, localDate: today }))
+  }, [transition])
+  const hint = useCallback((questionId: string) => {
+    transition((state, today) => recordHint(state, questionId, today))
+  }, [transition])
+  const finishChallenge = useCallback((chapterId: string) => {
+    transition((state, today) => completeChallenge(state, chapterId, today))
+  }, [transition])
+  const setLastRoute = useCallback((route: string | null) => {
+    transition((state) => state.lastRoute === route ? state : { ...state, lastRoute: route })
+  }, [transition])
+  const actions = useMemo<ProgressActions>(() => ({
+    submit,
+    hint,
+    completeChallenge: finishChallenge,
+    setLastRoute,
+  }), [finishChallenge, hint, setLastRoute, submit])
+
+  const reset = useCallback(() => {
+    const revision = revisionRef.current + 1
+    revisionRef.current = revision
+    setPersistence((current) => ({
+      ...current,
+      state: createInitialProgress(),
+      operation: { revision, kind: 'reset' },
+    }))
+  }, [])
+
+  useEffect(() => {
+    const operation = persistence.operation
+    if (operation === null || operation.revision <= persistedRevisionRef.current) return
+    persistedRevisionRef.current = operation.revision
+    const result = operation.kind === 'reset' ? store.reset() : store.save(persistence.state)
+    setPersistence((current) => current.persistent === result.persistent
+      ? current
+      : { ...current, persistent: result.persistent })
+  }, [persistence.operation, persistence.state, store])
+
   const value = useMemo<ProgressContextValue>(() => ({
     state: persistence.state,
     actions,
-    reset: () => setPersistence(store.reset()),
+    reset,
     persistent: persistence.persistent,
     persistenceWarning: !persistence.persistent,
-  }), [persistence, store])
+  }), [actions, persistence.persistent, persistence.state, reset])
 
   return <ProgressContext.Provider value={value}>{children}</ProgressContext.Provider>
 }

@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react'
+import { StrictMode, useEffect, useRef } from 'react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
@@ -16,6 +17,36 @@ class ThrowingStorage implements StorageLike {
   getItem(_key: string): string | null { throw new Error('unavailable') }
   setItem(_key: string, _value: string): void { throw new Error('unavailable') }
   removeItem(_key: string): void { throw new Error('unavailable') }
+}
+
+class SpyStorage extends MemoryStorage {
+  writeCount = 0
+  removeCount = 0
+
+  override setItem(key: string, value: string) {
+    this.writeCount += 1
+    super.setItem(key, value)
+  }
+
+  override removeItem(key: string) {
+    this.removeCount += 1
+    super.removeItem(key)
+  }
+}
+
+class SaveThrowingStorage extends MemoryStorage {
+  override setItem(_key: string, _value: string): void { throw new Error('save unavailable') }
+}
+
+const actionReferences: object[] = []
+const IdentityProbe = () => {
+  const progress = useProgress()
+  const original = useRef(progress.actions)
+  useEffect(() => { actionReferences.push(progress.actions) }, [progress.actions])
+  return <>
+    <output data-testid="actions-stable">{String(original.current === progress.actions)}</output>
+    <button onClick={() => progress.actions.submit('filter-1', true)}>identity submit</button>
+  </>
 }
 
 const Probe = () => {
@@ -123,5 +154,42 @@ describe('ProgressProvider', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  it('persists one committed submit in StrictMode without initial or reset writes', async () => {
+    const user = userEvent.setup()
+    const storage = new SpyStorage()
+    render(<StrictMode><ProgressProvider storage={storage} clock={() => new Date(2026, 8, 1)}><Probe /></ProgressProvider></StrictMode>)
+
+    expect(storage.writeCount).toBe(0)
+    await user.click(screen.getByRole('button', { name: 'submit' }))
+    await waitFor(() => expect(storage.writeCount).toBe(1))
+    expect(screen.getByTestId('xp')).toHaveTextContent('15')
+
+    await user.click(screen.getByRole('button', { name: 'reset' }))
+    expect(storage.removeCount).toBe(1)
+    expect(storage.writeCount).toBe(1)
+  })
+
+  it('keeps action identities stable after an update', async () => {
+    const user = userEvent.setup()
+    actionReferences.length = 0
+    render(<ProgressProvider storage={new MemoryStorage()} clock={() => new Date(2026, 8, 1)}><IdentityProbe /></ProgressProvider>)
+
+    await user.click(screen.getByRole('button', { name: 'identity submit' }))
+
+    expect(screen.getByTestId('actions-stable')).toHaveTextContent('true')
+    expect(new Set(actionReferences).size).toBe(1)
+  })
+
+  it('retains the committed in-memory update and surfaces a warning when an effect save fails', async () => {
+    const user = userEvent.setup()
+    render(<ProgressProvider storage={new SaveThrowingStorage()} clock={() => new Date(2026, 8, 1)}><Probe /></ProgressProvider>)
+
+    await user.click(screen.getByRole('button', { name: 'submit' }))
+
+    await waitFor(() => expect(screen.getByTestId('warning')).toHaveTextContent('true'))
+    expect(screen.getByTestId('xp')).toHaveTextContent('15')
+    expect(screen.getByTestId('persistent')).toHaveTextContent('false')
   })
 })
