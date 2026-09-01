@@ -140,4 +140,34 @@ describe('ExercisePage', () => {
     expect(screen.getByText(`题目 ID：${filterOne.id}`)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '返回学习路径' })).toBeInTheDocument()
   })
+
+  it('rejects an accepted semantic pattern that omits its required slot value', () => {
+    const invalidQuestion = {
+      ...groupOne,
+      acceptedAnswers: [[
+        { kind: 'select' as const, tokenIds: ['select-keyword', 'department-id', 'count-slot'] },
+        { kind: 'from' as const, tokenIds: ['from-keyword', 'employees-table'] },
+        { kind: 'groupBy' as const, tokenIds: ['group-by-keyword', 'department-id'] },
+      ]],
+    }
+    render(<ProgressProvider><ExercisePage question={invalidQuestion} chapterId="grouping" /></ProgressProvider>)
+    expect(screen.getByText('练习配置无法加载')).toBeInTheDocument()
+    expect(screen.getByText(`题目 ID：${groupOne.id}`)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '返回学习路径' })).toBeInTheDocument()
+  })
+
+  it('rejects an accepted semantic pattern with an incompatible slot token kind', () => {
+    const invalidQuestion = {
+      ...groupOne,
+      acceptedAnswers: [[
+        { kind: 'select' as const, tokenIds: ['select-keyword', 'department-id', 'count-slot', 'department-id'] },
+        { kind: 'from' as const, tokenIds: ['from-keyword', 'employees-table'] },
+        { kind: 'groupBy' as const, tokenIds: ['group-by-keyword', 'department-id'] },
+      ]],
+    }
+    render(<ProgressProvider><ExercisePage question={invalidQuestion} chapterId="grouping" /></ProgressProvider>)
+    expect(screen.getByText('练习配置无法加载')).toBeInTheDocument()
+    expect(screen.getByText(`题目 ID：${groupOne.id}`)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '返回学习路径' })).toBeInTheDocument()
+  })
 })

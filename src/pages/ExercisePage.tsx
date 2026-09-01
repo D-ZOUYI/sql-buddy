@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { SqlQuestion, SqlTokenDefinition } from '../course'
+import { validateCourse, type CourseDefinition, type SqlQuestion, type SqlTokenDefinition } from '../course'
 import { nextIncompleteQuestion } from '../course/selectors'
 import { addToken, emptyAnswer, fillSemanticSlot, movePlacement, removePlacement } from '../composer/composer'
 import { validateAnswer, type ValidationResult } from '../validation/validate-answer'
@@ -18,14 +18,13 @@ export interface ExercisePageProps {
   readonly questionId?: string
 }
 
-const hasUsableConfiguration = (question: SqlQuestion | undefined): question is SqlQuestion => {
-  if (!question || question.tokens.length === 0 || question.acceptedAnswers.length === 0 || question.hints.length === 0) return false
-  const tokens = new Map(question.tokens.map((token) => [token.id, token]))
-  if (tokens.size !== question.tokens.length) return false
-  return question.acceptedAnswers.every((pattern) => pattern.length > 0 && pattern.every((clause) => {
-    const first = tokens.get(clause.tokenIds[0])
-    return clause.tokenIds.length > 0 && first?.startsClause === clause.kind && clause.tokenIds.every((id) => tokens.has(id))
-  }))
+const hasUsableConfiguration = (question: SqlQuestion | undefined, chapterId: string): question is SqlQuestion => {
+  if (!question) return false
+  const singleQuestionCourse: CourseDefinition = {
+    version: 1,
+    chapters: [{ id: chapterId, title: 'Exercise validation', accent: '#000000', questions: [question] }],
+  }
+  return validateCourse(singleQuestionCourse).length === 0
 }
 
 export const ExercisePage = ({ question, chapterId, questionId }: ExercisePageProps) => {
@@ -37,7 +36,7 @@ export const ExercisePage = ({ question, chapterId, questionId }: ExercisePagePr
   const [selectedSlot, setSelectedSlot] = useState<SlotSelection | null>(null)
   const [submissionXp, setSubmissionXp] = useState<number | null>(null)
   const diagnosticQuestionId = question?.id ?? questionId ?? '未知'
-  if (!hasUsableConfiguration(question)) return <section data-page="exercise-error"><h1>练习配置无法加载</h1><p>题目 ID：{diagnosticQuestionId}</p><a href="#/learn">返回学习路径</a></section>
+  if (!hasUsableConfiguration(question, chapterId)) return <section data-page="exercise-error"><h1>练习配置无法加载</h1><p>题目 ID：{diagnosticQuestionId}</p><a href="#/learn">返回学习路径</a></section>
 
   const frozen = phase === 'correct'
   const add = (token: SqlTokenDefinition) => {
