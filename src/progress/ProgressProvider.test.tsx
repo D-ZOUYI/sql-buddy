@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { renderToString } from 'react-dom/server'
+import { describe, expect, it, vi } from 'vitest'
 import { ProgressProvider, useProgress } from './ProgressProvider'
 import type { StorageLike } from './types'
 
@@ -11,13 +12,28 @@ class MemoryStorage implements StorageLike {
   removeItem(key: string) { this.entries.delete(key) }
 }
 
+class ThrowingStorage implements StorageLike {
+  getItem(_key: string): string | null { throw new Error('unavailable') }
+  setItem(_key: string, _value: string): void { throw new Error('unavailable') }
+  removeItem(_key: string): void { throw new Error('unavailable') }
+}
+
 const Probe = () => {
   const progress = useProgress()
   return <>
     <output data-testid="xp">{progress.state.xp}</output>
     <output data-testid="date">{progress.state.lastLearningDate ?? ''}</output>
     <output data-testid="warning">{String(progress.persistenceWarning)}</output>
+    <output data-testid="persistent">{String(progress.persistent)}</output>
+    <output data-testid="mistake">{progress.state.mistakes['filter-1']?.status ?? ''}</output>
+    <output data-testid="challenge">{String(progress.state.challenges.filtering?.completed ?? false)}</output>
+    <output data-testid="route">{progress.state.lastRoute ?? ''}</output>
     <button onClick={() => progress.actions.submit('filter-1', true)}>submit</button>
+    <button onClick={() => progress.actions.submit('filter-2', true)}>submit two</button>
+    <button onClick={() => progress.actions.submit('filter-3', true)}>submit three</button>
+    <button onClick={() => progress.actions.hint('filter-1')}>hint</button>
+    <button onClick={() => progress.actions.completeChallenge('filtering')}>challenge</button>
+    <button onClick={() => progress.actions.setLastRoute('/chapter/filtering')}>route</button>
     <button onClick={() => progress.reset()}>reset</button>
   </>
 }
@@ -33,10 +49,79 @@ describe('ProgressProvider', () => {
     expect(screen.getByTestId('xp')).toHaveTextContent('15')
     expect(screen.getByTestId('date')).toHaveTextContent('2026-09-01')
     expect(screen.getByTestId('warning')).toHaveTextContent('false')
-    expect(storage.getItem('sql-buddy-progress')).toContain('filter-1')
+    expect(JSON.parse(storage.getItem('sql-buddy-progress') ?? '{}').questions['filter-1'].completed).toBe(true)
 
     await user.click(screen.getByRole('button', { name: 'reset' }))
     expect(screen.getByTestId('xp')).toHaveTextContent('0')
     expect(storage.getItem('sql-buddy-progress')).toBeNull()
+  })
+
+  it('delegates hint creation and persists its pending mistake using the injected date', async () => {
+    const user = userEvent.setup()
+    const storage = new MemoryStorage()
+    render(<ProgressProvider storage={storage} clock={() => new Date(2026, 8, 1)}><Probe /></ProgressProvider>)
+
+    await user.click(screen.getByRole('button', { name: 'hint' }))
+
+    expect(screen.getByTestId('mistake')).toHaveTextContent('pending')
+    expect(JSON.parse(storage.getItem('sql-buddy-progress') ?? '{}').mistakes['filter-1']).toEqual({
+      status: 'pending', firstErrorOn: '2026-09-01', lastErrorOn: '2026-09-01', masteredOn: null,
+    })
+  })
+
+  it('completes an unlocked challenge with the injected date and persists its streak effect', async () => {
+    const user = userEvent.setup()
+    const storage = new MemoryStorage()
+    let currentDate = new Date(2026, 8, 1)
+    render(<ProgressProvider storage={storage} clock={() => currentDate}><Probe /></ProgressProvider>)
+
+    await user.click(screen.getByRole('button', { name: 'submit' }))
+    await user.click(screen.getByRole('button', { name: 'submit two' }))
+    await user.click(screen.getByRole('button', { name: 'submit three' }))
+    currentDate = new Date(2026, 8, 2)
+    await user.click(screen.getByRole('button', { name: 'challenge' }))
+
+    expect(screen.getByTestId('challenge')).toHaveTextContent('true')
+    expect(screen.getByTestId('date')).toHaveTextContent('2026-09-02')
+    const persisted = JSON.parse(storage.getItem('sql-buddy-progress') ?? '{}')
+    expect(persisted.challenges.filtering).toEqual({ completed: true, completedOn: '2026-09-02' })
+    expect(persisted.streak).toBe(2)
+  })
+
+  it('persists lastRoute and safely accepts a repeated route update', async () => {
+    const user = userEvent.setup()
+    const storage = new MemoryStorage()
+    render(<ProgressProvider storage={storage} clock={() => new Date(2026, 8, 1)}><Probe /></ProgressProvider>)
+
+    await user.click(screen.getByRole('button', { name: 'route' }))
+    await user.click(screen.getByRole('button', { name: 'route' }))
+
+    expect(screen.getByTestId('route')).toHaveTextContent('/chapter/filtering')
+    expect(JSON.parse(storage.getItem('sql-buddy-progress') ?? '{}').lastRoute).toBe('/chapter/filtering')
+  })
+
+  it('remains usable in memory and displays its nonblocking persistence warning when storage throws', async () => {
+    const user = userEvent.setup()
+    render(<ProgressProvider storage={new ThrowingStorage()} clock={() => new Date(2026, 8, 1)}><Probe /></ProgressProvider>)
+
+    expect(screen.getByTestId('persistent')).toHaveTextContent('false')
+    expect(screen.getByTestId('warning')).toHaveTextContent('true')
+    await user.click(screen.getByRole('button', { name: 'submit' }))
+    await user.click(screen.getByRole('button', { name: 'route' }))
+
+    expect(screen.getByTestId('xp')).toHaveTextContent('15')
+    expect(screen.getByTestId('route')).toHaveTextContent('/chapter/filtering')
+    expect(screen.getByTestId('persistent')).toHaveTextContent('false')
+  })
+
+  it('renders safely on the server without window or default storage', () => {
+    vi.stubGlobal('window', undefined)
+    try {
+      const html = renderToString(<ProgressProvider><Probe /></ProgressProvider>)
+      expect(html).toContain('data-testid="persistent">false')
+      expect(html).toContain('data-testid="warning">true')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
