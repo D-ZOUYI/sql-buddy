@@ -205,6 +205,28 @@ describe('validateAnswer', () => {
     expect(result.clauses.filter((clause) => clause.kind === 'join').map((clause) => clause.status)).toEqual(['order', 'order'])
   })
 
+  it('identifies repeated JOIN feedback by the actual answer group that produced it', () => {
+    const source = question('join-3')
+    const valid = answerForPattern(source)
+    const firstJoin = valid.placements.findIndex((placement) => placement.token.id === 'join-orders-keyword')
+    const secondJoin = valid.placements.findIndex((placement) => placement.token.id === 'join-payments-keyword')
+    const where = valid.placements.findIndex((placement) => placement.token.id === 'where-keyword')
+    const malformedOrders = valid.placements.slice(firstJoin, secondJoin).map((placement) => placement.token.id === 'join-orders-table'
+      ? { ...placement, token: token(source, 'left-join-payments') }
+      : placement)
+    const answer: SqlAnswer = {
+      ...valid,
+      placements: [...valid.placements.slice(0, firstJoin), ...valid.placements.slice(secondJoin, where), ...malformedOrders, ...valid.placements.slice(where)],
+    }
+
+    const result = validateAnswer(answer, source)
+
+    expect(result.clauses.filter((clause) => clause.kind === 'join')).toEqual(expect.arrayContaining([
+      expect.objectContaining({ status: 'correct', actualGroupIndex: 2 }),
+      expect.objectContaining({ status: 'token', actualGroupIndex: 3 }),
+    ]))
+  })
+
   it('keeps an otherwise exact answer correct when tokens precede the first clause starter', () => {
     const source = question('filter-1')
     const answer = addToken(answerForPattern(source), token(source, 'employee-name'))

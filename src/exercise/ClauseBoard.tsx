@@ -22,9 +22,8 @@ export interface ClauseBoardProps {
   readonly onSelectSlot: (slot: SemanticSlotState) => void
 }
 
-const statusFor = (kind: ClauseKind | 'ungrouped', occurrence: number, feedback: ValidationResult | null) => kind === 'ungrouped'
-  ? undefined
-  : feedback?.clauses.filter((clause) => clause.kind === kind)[occurrence]?.status
+const statusFor = (actualGroupIndex: number, feedback: ValidationResult | null) =>
+  feedback?.clauses.find((clause) => clause.actualGroupIndex === actualGroupIndex)?.status
 
 export const ClauseBoard = ({ answer, disabled = false, feedback, selectedSlot, onMove, onRemove, onSelectSlot }: ClauseBoardProps) => {
   const slotsFor = (placement: TokenPlacement) => answer.semanticSlots.filter((slot) => slot.semanticPlacementId === placement.id)
@@ -35,23 +34,23 @@ export const ClauseBoard = ({ answer, disabled = false, feedback, selectedSlot, 
   }
   return <section className="clause-board" aria-label="答案编辑区">
     <h2>查询管线</h2>
-    {groupForDisplay(answer).map((group, groupIndex, groups) => {
-      const occurrence = groups.slice(0, groupIndex).filter((candidate) => candidate.kind === group.kind).length
-      const status = statusFor(group.kind, occurrence, feedback)
+    {groupForDisplay(answer).map((group, groupIndex) => {
+      const status = statusFor(groupIndex, feedback)
       return <section key={`${group.kind}-${groupIndex}`} data-clause={group.kind} data-clause-status={status ?? 'building'}>
         <h3>{labels[group.kind]} 子句</h3>{status && <p>状态：{statusLabels[status]}</p>}
         {group.placements.map((placement) => {
           const position = answer.placements.findIndex((candidate) => candidate.id === placement.id)
+          const placementContext = `${labels[group.kind]} 子句，第 ${position + 1} 个`
           return <div key={placement.id} data-testid="placed-token" data-placement-id={placement.id}>
-            <div role="group" tabIndex={disabled ? undefined : 0} onKeyDown={(event) => handleKey(event, placement)} aria-label={`${placement.token.label}，${labels[group.kind]} 子句，第 ${position + 1} 个`}>
+            <div role="group" tabIndex={disabled ? undefined : 0} onKeyDown={(event) => handleKey(event, placement)} aria-label={`${placement.token.label}，${placementContext}`}>
               <SqlToken token={placement.token} />
             </div>
-            {slotsFor(placement).map((slot) => <button key={slot.slot.id} type="button" disabled={disabled} aria-pressed={selectedSlot?.placementId === placement.id && selectedSlot.slotId === slot.slot.id} onClick={() => onSelectSlot(slot)}>
+            {slotsFor(placement).map((slot) => <button key={slot.slot.id} type="button" aria-label={`${placement.token.label}，${placementContext}，槽位 ${slot.slot.id}${slot.value ? `，已填入 ${slot.value.label}` : '，未填充'}`} disabled={disabled} aria-pressed={selectedSlot?.placementId === placement.id && selectedSlot.slotId === slot.slot.id} onClick={() => onSelectSlot(slot)}>
               {slot.value?.label ?? `${slot.slot.id}（选择）`}
             </button>)}
-            <button type="button" disabled={disabled || position === 0} onClick={() => onMove(placement.id, -1)}>前移 {placement.token.label}</button>
-            <button type="button" disabled={disabled || position === answer.placements.length - 1} onClick={() => onMove(placement.id, 1)}>后移 {placement.token.label}</button>
-            <button type="button" disabled={disabled} onClick={() => onRemove(placement.id)}>删除 {placement.token.label}</button>
+            <button type="button" aria-label={`前移 ${placement.token.label}，${placementContext}`} disabled={disabled || position === 0} onClick={() => onMove(placement.id, -1)}>前移 {placement.token.label}</button>
+            <button type="button" aria-label={`后移 ${placement.token.label}，${placementContext}`} disabled={disabled || position === answer.placements.length - 1} onClick={() => onMove(placement.id, 1)}>后移 {placement.token.label}</button>
+            <button type="button" aria-label={`删除 ${placement.token.label}，${placementContext}`} disabled={disabled} onClick={() => onRemove(placement.id)}>删除 {placement.token.label}</button>
           </div>
         })}
       </section>

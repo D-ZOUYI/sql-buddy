@@ -10,6 +10,8 @@ export interface ValidationResult {
     kind: ClauseKind
     status: ClauseStatus
     message: string
+    /** Index in the raw/displayed answer groups; absent only when the clause is missing. */
+    actualGroupIndex?: number
   }>
 }
 
@@ -171,7 +173,7 @@ const evaluatePattern = (
       : sameSequence(clause.sequence, actual[actualIndex].sequence)
         ? orderAffected.has(expectedIndex) ? 'order' : 'correct'
         : 'token'
-    return { kind: clause.kind, status }
+    return { kind: clause.kind, status, ...(actualIndex === null ? {} : { actualGroupIndex: actualIndex }) }
   })
 
   let tokenExplanationUsed = false
@@ -186,7 +188,7 @@ const evaluatePattern = (
 
   for (const [actualIndex, clause] of actual.entries()) {
     if (!usedActual.has(actualIndex)) {
-      clauses.push({ kind: clause.kind, status: 'extra', message: feedback(clause.kind, 'extra', question) })
+      clauses.push({ kind: clause.kind, status: 'extra', message: feedback(clause.kind, 'extra', question), actualGroupIndex: actualIndex })
     }
   }
 
@@ -203,9 +205,9 @@ export const validateAnswer = (answer: SqlAnswer, question: SqlQuestion): Valida
 
   if (question.acceptedAnswers.length === 0) {
     const fallbackKind: ClauseKind = 'select'
-    const clauses = raw.map((group) => {
+    const clauses = raw.map((group, actualGroupIndex) => {
       const kind = group.kind ?? fallbackKind
-      return { kind, status: 'extra' as const, message: feedback(kind, 'extra', question) }
+      return { kind, status: 'extra' as const, message: feedback(kind, 'extra', question), actualGroupIndex }
     })
     return { correct: false, matchedPatternIndex: null, clauses }
   }

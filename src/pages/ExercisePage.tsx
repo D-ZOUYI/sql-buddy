@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { validateCourse, type CourseDefinition, type SqlQuestion, type SqlTokenDefinition } from '../course'
 import { nextIncompleteQuestion } from '../course/selectors'
 import { addToken, emptyAnswer, fillSemanticSlot, movePlacement, removePlacement } from '../composer/composer'
@@ -18,15 +18,6 @@ export interface ExercisePageProps {
   readonly questionId?: string
 }
 
-const hasUsableConfiguration = (question: SqlQuestion | undefined, chapterId: string): question is SqlQuestion => {
-  if (!question) return false
-  const singleQuestionCourse: CourseDefinition = {
-    version: 1,
-    chapters: [{ id: chapterId, title: 'Exercise validation', accent: '#000000', questions: [question] }],
-  }
-  return validateCourse(singleQuestionCourse).length === 0
-}
-
 export const ExercisePage = ({ question, chapterId, questionId }: ExercisePageProps) => {
   const { state, actions } = useProgress()
   const [answer, setAnswer] = useState(emptyAnswer)
@@ -36,7 +27,15 @@ export const ExercisePage = ({ question, chapterId, questionId }: ExercisePagePr
   const [selectedSlot, setSelectedSlot] = useState<SlotSelection | null>(null)
   const [submissionXp, setSubmissionXp] = useState<number | null>(null)
   const diagnosticQuestionId = question?.id ?? questionId ?? '未知'
-  if (!hasUsableConfiguration(question, chapterId)) return <section data-page="exercise-error"><h1>练习配置无法加载</h1><p>题目 ID：{diagnosticQuestionId}</p><a href="#/learn">返回学习路径</a></section>
+  const configurationErrors = useMemo(() => {
+    if (!question) return ['Missing question']
+    const singleQuestionCourse: CourseDefinition = {
+      version: 1,
+      chapters: [{ id: chapterId, title: 'Exercise validation', accent: '#000000', questions: [question] }],
+    }
+    return validateCourse(singleQuestionCourse)
+  }, [chapterId, question])
+  if (!question || configurationErrors.length > 0) return <section data-page="exercise-error"><h1>练习配置无法加载</h1><p>题目 ID：{diagnosticQuestionId}</p><a href="#/learn">返回学习路径</a></section>
 
   const frozen = phase === 'correct'
   const add = (token: SqlTokenDefinition) => {
