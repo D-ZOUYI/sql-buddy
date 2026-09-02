@@ -31,7 +31,7 @@ const RouteContent = ({ route }: { readonly route: AppRoute }) => {
     const question = chapter?.questions.find((item) => item.id === route.questionId)
     if (!chapter || !question) return <LearnPage />
     if (!isAccessibleQuestion(state, route.chapterId, route.questionId)) return <LockedExercise />
-    return <ExercisePage question={question} chapterId={chapter.id} />
+    return <ExercisePage key={`${chapter.id}:${question.id}`} question={question} chapterId={chapter.id} />
   }
   const chapter = chapterById(route.chapterId)
   if (!chapter) return <LearnPage />

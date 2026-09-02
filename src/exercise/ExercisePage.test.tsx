@@ -76,11 +76,11 @@ describe('ExercisePage', () => {
     expect(screen.getByRole('button', { name: '前移 SELECT' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '后移 FROM' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: '前移 employee_name' }))
-    expect(screen.getByLabelText(/employee_name，未归类 子句，第 1 个/)).toBeInTheDocument()
-    const from = screen.getByLabelText(/FROM，FROM 子句，第 3 个/)
+    expect(screen.getByRole('group', { name: /employee_name，未归类 子句，第 1 个/ })).toBeInTheDocument()
+    const from = screen.getByRole('group', { name: /FROM，FROM 子句，第 3 个/ })
     from.focus()
     fireEvent.keyDown(from, { key: 'ArrowLeft', altKey: true })
-    expect(screen.getByLabelText(/FROM，FROM 子句，第 2 个/)).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: /FROM，FROM 子句，第 2 个/ })).toBeInTheDocument()
   })
 
   it('filters semantic slot choices, supports refilling, and clears its selection after deletion', async () => {

@@ -28,7 +28,7 @@ const statusFor = (kind: ClauseKind | 'ungrouped', occurrence: number, feedback:
 
 export const ClauseBoard = ({ answer, disabled = false, feedback, selectedSlot, onMove, onRemove, onSelectSlot }: ClauseBoardProps) => {
   const slotsFor = (placement: TokenPlacement) => answer.semanticSlots.filter((slot) => slot.semanticPlacementId === placement.id)
-  const handleKey = (event: KeyboardEvent<HTMLSpanElement>, placement: TokenPlacement) => {
+  const handleKey = (event: KeyboardEvent<HTMLDivElement>, placement: TokenPlacement) => {
     if (disabled || !event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
     event.preventDefault()
     onMove(placement.id, event.key === 'ArrowLeft' ? -1 : 1)
@@ -43,9 +43,9 @@ export const ClauseBoard = ({ answer, disabled = false, feedback, selectedSlot, 
         {group.placements.map((placement) => {
           const position = answer.placements.findIndex((candidate) => candidate.id === placement.id)
           return <div key={placement.id} data-testid="placed-token" data-placement-id={placement.id}>
-            <span tabIndex={disabled ? undefined : 0} onKeyDown={(event) => handleKey(event, placement)} aria-label={`${placement.token.label}，${labels[group.kind]} 子句，第 ${position + 1} 个`}>
+            <div role="group" tabIndex={disabled ? undefined : 0} onKeyDown={(event) => handleKey(event, placement)} aria-label={`${placement.token.label}，${labels[group.kind]} 子句，第 ${position + 1} 个`}>
               <SqlToken token={placement.token} />
-            </span>
+            </div>
             {slotsFor(placement).map((slot) => <button key={slot.slot.id} type="button" disabled={disabled} aria-pressed={selectedSlot?.placementId === placement.id && selectedSlot.slotId === slot.slot.id} onClick={() => onSelectSlot(slot)}>
               {slot.value?.label ?? `${slot.slot.id}（选择）`}
             </button>)}

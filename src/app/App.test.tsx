@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { App } from './App'
 import { PROGRESS_STORAGE_KEY } from '../progress/storage'
@@ -43,5 +44,26 @@ describe('App', () => {
     window.history.replaceState(null, '', '/#/exercise/grouping/group-1')
     render(<App />)
     expect(screen.getByRole('heading', { name: '这一关还未解锁' })).toBeInTheDocument()
+  })
+
+  it('resets an exercise editor when the route changes to another unlocked question', async () => {
+    const user = userEvent.setup()
+    window.history.replaceState(null, '', '/#/exercise/filtering/filter-1')
+    render(<App />)
+    for (const label of ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000']) {
+      await user.click(screen.getByRole('button', { name: `添加 ${label}` }))
+    }
+    await user.click(screen.getByRole('button', { name: '检查答案' }))
+    expect(screen.getByText('完成！本次获得 15 XP。')).toBeInTheDocument()
+
+    window.location.hash = '#/exercise/filtering/filter-2'
+    await waitFor(() => expect(screen.getByRole('heading', { name: '按最新顺序查看已付款订单' })).toBeInTheDocument())
+
+    const exercise = document.querySelector('[data-page="exercise"]')!
+    expect(exercise).toHaveAttribute('data-phase', 'building')
+    expect(screen.queryAllByTestId('placed-token')).toHaveLength(0)
+    expect(screen.queryByText(/完成！本次获得/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '添加 SELECT' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '检查答案' })).toBeEnabled()
   })
 })
