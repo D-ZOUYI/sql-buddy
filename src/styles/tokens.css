@@ -1,0 +1,28 @@
+:root {
+  --violet-600: #7c3aed;
+  --violet-800: #5b21b6;
+  --cyan-400: #22d3ee;
+  --cyan-600: #0891b2;
+  --amber-400: #fbbf24;
+  --ink: #29243d;
+  --canvas: #faf9fe;
+  --line: #eeeaf6;
+  --success: #16a34a;
+  --danger: #dc2626;
+  --surface: #ffffff;
+  --surface-muted: #f4f1fb;
+  --muted: #746e88;
+  --radius-sm: .75rem;
+  --radius-md: 1rem;
+  --radius-lg: 1.375rem;
+  --press-depth: .375rem;
+  --space-1: .375rem;
+  --space-2: .625rem;
+  --space-3: 1rem;
+  --space-4: 1.5rem;
+  --space-5: 2.25rem;
+  --shadow-card: 0 .25rem 0 var(--line);
+  --font-display: "Arial Rounded MT Bold", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  --font-body: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
