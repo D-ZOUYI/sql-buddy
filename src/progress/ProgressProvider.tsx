@@ -15,6 +15,7 @@ export interface ProgressContextValue {
   readonly actions: ProgressActions
   readonly reset: () => void
   readonly persistent: boolean
+  readonly persistencePending: boolean
   readonly persistenceWarning: boolean
 }
 
@@ -110,9 +111,12 @@ export const ProgressProvider = ({ children, storage, clock = defaultClock }: Pr
     if (operation === null || operation.revision <= persistedRevisionRef.current) return
     persistedRevisionRef.current = operation.revision
     const result = operation.kind === 'reset' ? store.reset() : store.save(persistence.state)
-    setPersistence((current) => current.persistent === result.persistent
-      ? current
-      : { ...current, persistent: result.persistent })
+    setPersistence((current) => {
+      if (current.operation?.revision !== operation.revision) {
+        return current.persistent === result.persistent ? current : { ...current, persistent: result.persistent }
+      }
+      return { ...current, persistent: result.persistent, operation: null }
+    })
   }, [persistence.operation, persistence.state, store])
 
   const value = useMemo<ProgressContextValue>(() => ({
@@ -120,8 +124,9 @@ export const ProgressProvider = ({ children, storage, clock = defaultClock }: Pr
     actions,
     reset,
     persistent: persistence.persistent,
+    persistencePending: persistence.operation !== null,
     persistenceWarning: !persistence.persistent,
-  }), [actions, persistence.persistent, persistence.state, reset])
+  }), [actions, persistence.operation, persistence.persistent, persistence.state, reset])
 
   return <ProgressContext.Provider value={value}>{children}</ProgressContext.Provider>
 }

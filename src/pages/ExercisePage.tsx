@@ -23,7 +23,7 @@ export interface ExercisePageProps {
 }
 
 export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson', challengeSeed = 0 }: ExercisePageProps) => {
-  const { state, actions } = useProgress()
+  const { state, actions, persistent, persistencePending } = useProgress()
   const [answer, setAnswer] = useState(emptyAnswer)
   const [phase, setPhase] = useState<ExercisePhase>('building')
   const [feedback, setFeedback] = useState<ValidationResult | null>(null)
@@ -83,6 +83,7 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
   const nextHref = next ? formatRoute({ kind: 'exercise', chapterId: next.chapter.id, questionId: next.question.id }) : formatRoute({ kind: 'challenge', chapterId })
   const earnedXp = submissionXp ?? 0
   const challengeCompleted = state.challenges[chapterId]?.completed === true
+  const challengeHandoffReady = challengeCompleted && persistent && !persistencePending
   return <main className="exercise-shell" data-page="exercise" data-mode={mode} data-phase={phase}>
     <header><a href="#/learn">退出练习</a>{challenge ? <p>章节挑战：完成后解锁下一章。</p> : <p>练习进度：{state.questions[question.id]?.attempts ?? 0} 次检查</p>}</header>
     <section className="question-panel"><p>QUERY PIPELINE</p><h1>{challenge ? `章节挑战：${question.title.replace(/^章节挑战：/, '')}` : question.title}</h1><p>{question.prompt}</p><p>目标：{question.objective}</p>
@@ -93,7 +94,9 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
     <section className="exercise-actions">{!challenge && <><button type="button" disabled={frozen || hintCount >= question.hints.length} onClick={revealHint}>提示</button>{hintCount > 0 && <ol>{question.hints.slice(0, hintCount).map((hint, index) => <li key={index}>{hint}</li>)}</ol>}</>}<button type="button" disabled={frozen} onClick={submit}>检查答案</button></section>
     <FeedbackPanel result={feedback} />
     {phase === 'correct' && (challenge
-      ? <section role="status" aria-live="polite"><DatabaseBuddy /><p>章节挑战完成！本次获得 0 XP。</p>{challengeCompleted && <a href={question.externalPracticeUrl} target="_blank" rel="noreferrer">去牛客手写同类题</a>}<a href="#/learn">返回学习路径</a></section>
+      ? <section role="status" aria-live="polite"><DatabaseBuddy /><p>章节挑战完成！本次获得 0 XP。</p>{challengeHandoffReady
+        ? <a href={question.externalPracticeUrl} target="_blank" rel="noreferrer">去牛客手写同类题</a>
+        : challengeCompleted && <p>挑战已完成，但进度尚未保存；恢复浏览器存储后再前往手写练习。</p>}<a href="#/learn">返回学习路径</a></section>
       : <section role="status"><DatabaseBuddy /><p>完成！本次获得 {earnedXp} XP。</p><a href={nextHref}>下一步</a></section>)}
   </main>
 }

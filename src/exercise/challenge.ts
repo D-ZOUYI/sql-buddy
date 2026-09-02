@@ -50,20 +50,39 @@ const foreignDistractor = (source: SqlQuestion, token: SqlTokenDefinition): SqlT
   distractor: true,
 })
 
+/** IDs are deliberately excluded: learners cannot distinguish otherwise identical options. */
+export const tokenOptionSignature = (token: SqlTokenDefinition): string => JSON.stringify([
+  token.label,
+  token.kind,
+  token.startsClause ?? null,
+  (token.slots ?? []).map((slot) => [slot.id, [...slot.accepts].sort()]),
+])
+
 /** The last lesson question is the challenge base; earlier distractors raise the difficulty. */
 export const deriveChapterChallenge = (chapter: CourseChapter): ChapterChallenge | InvalidChapterChallenge => {
   const baseQuestion = chapter.questions.at(-1)
   if (!baseQuestion) return { baseQuestion: null, question: null, errors: [`Challenge needs a base question in chapter "${chapter.id}".`] }
 
   const seenIds = new Set(baseQuestion.tokens.map((token) => token.id))
-  const additionalDistractors = chapter.questions.slice(0, -1).flatMap((source) => source.tokens
-    .filter((token) => token.distractor)
-    .map((token) => foreignDistractor(source, token))
-    .filter((token) => {
-      if (seenIds.has(token.id)) return false
+  const seenOptions = new Set(baseQuestion.tokens.map(tokenOptionSignature))
+  const additionalDistractors: SqlTokenDefinition[] = []
+  for (const source of chapter.questions.slice(0, -1)) {
+    for (const sourceToken of source.tokens.filter((token) => token.distractor)) {
+      const signature = tokenOptionSignature(sourceToken)
+      if (seenOptions.has(signature)) continue
+
+      const token = foreignDistractor(source, sourceToken)
+      const baseId = token.id
+      let suffix = 2
+      while (seenIds.has(token.id)) {
+        token.id = `${baseId}-${suffix}`
+        suffix += 1
+      }
+      seenOptions.add(signature)
       seenIds.add(token.id)
-      return true
-    }))
+      additionalDistractors.push(token)
+    }
+  }
   const question: SqlQuestion = {
     ...baseQuestion,
     id: `challenge-${chapter.id}-${baseQuestion.id}`,

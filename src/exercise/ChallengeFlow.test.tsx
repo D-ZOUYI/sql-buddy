@@ -3,10 +3,19 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { course } from '../course'
 import { ExercisePage } from '../pages/ExercisePage'
+import { TokenBank } from './TokenBank'
 import { ProgressProvider } from '../progress/ProgressProvider'
 import { createInitialProgress, recordSubmission } from '../progress/rules'
 import { PROGRESS_STORAGE_KEY } from '../progress/storage'
-import { deriveChapterChallenge, shuffleWithSeed } from './challenge'
+import type { StorageLike } from '../progress/types'
+import { deriveChapterChallenge, shuffleWithSeed, tokenOptionSignature } from './challenge'
+
+class ChallengeSaveFailureStorage implements StorageLike {
+  constructor(private readonly raw: string) {}
+  getItem(key: string) { return key === PROGRESS_STORAGE_KEY ? this.raw : null }
+  setItem(_key: string, _value: string): void { throw new Error('challenge save unavailable') }
+  removeItem(_key: string): void {}
+}
 
 describe('chapter challenge helpers', () => {
   const filteringChallenge = () => {
@@ -40,6 +49,15 @@ describe('chapter challenge helpers', () => {
     expect(challenge.question.tokens).toEqual(expect.arrayContaining(chapter.questions[2].tokens))
     expect(challenge.question.tokens.filter((token) => token.distractor).length).toBeGreaterThan(chapter.questions[2].tokens.filter((token) => token.distractor).length)
     expect(challenge.question.tokens.some((token) => token.id === 'challenge-filter-1-less-than')).toBe(true)
+  })
+
+  it('uses visible token identity to retain the accepted base ASC and remove its foreign duplicate', () => {
+    const challenge = filteringChallenge()
+    const ascOptions = challenge.question.tokens.filter((token) => token.label === 'ASC')
+
+    expect(ascOptions).toEqual([course.chapters[0].questions[2].tokens.find((token) => token.id === 'asc-keyword')])
+    expect(tokenOptionSignature({ id: 'same-id', label: 'ASC', kind: 'keyword' })).toBe(tokenOptionSignature({ id: 'different-id', label: 'ASC', kind: 'keyword' }))
+    expect(tokenOptionSignature({ id: 'same-id', label: 'ASC', kind: 'keyword' })).not.toBe(tokenOptionSignature({ id: 'same-id', label: 'ASC', kind: 'keyword', startsClause: 'orderBy' }))
   })
 
   it('safely keeps the base token set when a chapter has no earlier distractors', () => {
@@ -84,6 +102,16 @@ describe('chapter challenge helpers', () => {
     expect([...document.querySelectorAll('[data-token-id]')].map((element) => element.getAttribute('data-token-id'))).toEqual(firstOrder)
   })
 
+  it('preserves shuffled relative order when a challenge slot filters compatible token kinds', () => {
+    const grouping = deriveChapterChallenge(course.chapters[1])
+    if (!grouping.question) throw new Error('fixture challenge is invalid')
+    const shuffled = shuffleWithSeed(grouping.question.tokens, 'slot-filter')
+    render(<TokenBank tokens={shuffled} mode="challenge" acceptedKinds={['field']} onAdd={() => undefined} />)
+
+    expect([...document.querySelectorAll('[data-token-id]')].map((element) => element.getAttribute('data-token-id')))
+      .toEqual(shuffled.filter((token) => token.kind === 'field').map((token) => token.id))
+  })
+
   it('keeps an incorrect challenge editable without recording a base question attempt or mistake', async () => {
     const user = userEvent.setup()
     const before = unlockFiltering()
@@ -118,6 +146,22 @@ describe('chapter challenge helpers', () => {
     expect(practice).toHaveAttribute('target', '_blank')
     expect(practice).toHaveAttribute('rel', expect.stringContaining('noreferrer'))
     expect(screen.getByRole('link', { name: '返回学习路径' })).toHaveAttribute('href', '#/learn')
+  })
+
+  it('keeps an in-memory completion but withholds the external handoff when persistence fails', async () => {
+    const user = userEvent.setup()
+    const before = unlockFiltering()
+    const { question } = filteringChallenge()
+    if (!question) throw new Error('fixture challenge is invalid')
+    const storage = new ChallengeSaveFailureStorage(JSON.stringify(before))
+    render(<ProgressProvider storage={storage}><ExercisePage question={question} chapterId="filtering" mode="challenge" challengeSeed="save-failure" /></ProgressProvider>)
+
+    await enterAcceptedAnswer(user)
+    await user.click(screen.getByRole('button', { name: '检查答案' }))
+
+    expect(screen.getByText(/章节挑战完成/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText(/进度尚未保存/)).toBeInTheDocument())
+    expect(screen.queryByRole('link', { name: '去牛客手写同类题' })).not.toBeInTheDocument()
   })
 
   it('does not alter already-completed challenge progress on replay', async () => {
