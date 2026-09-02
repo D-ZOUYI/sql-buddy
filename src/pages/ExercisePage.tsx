@@ -84,7 +84,7 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
   const earnedXp = submissionXp ?? 0
   const challengeCompleted = state.challenges[chapterId]?.completed === true
   const challengeHandoffReady = challengeCompleted && !persistencePending
-  return <main className="exercise-shell" data-page="exercise" data-mode={mode} data-phase={phase}>
+  return <section className="exercise-shell" data-page="exercise" data-mode={mode} data-phase={phase}>
     <header className="exercise-shell__header"><a href="#/learn">退出练习</a>{challenge ? <p>章节挑战：完成后解锁下一章。</p> : <p>练习进度：{state.questions[question.id]?.attempts ?? 0} 次检查</p>}</header>
     <div className="exercise-shell__workspace"><section className="question-panel"><p className="page-kicker">QUERY PIPELINE</p><h1>{challenge ? `章节挑战：${question.title.replace(/^章节挑战：/, '')}` : question.title}</h1><p>{question.prompt}</p><p>目标：{question.objective}</p>
       <h2>数据表</h2>{question.schema.map((table) => <div className="schema-scroll" role="region" aria-label={`${table.name} 数据表，可横向滚动`} key={table.name}><table><caption>{table.name}</caption><thead><tr>{table.columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead><tbody>{table.sampleRows.map((row, index) => <tr key={index}>{row.map((value, cell) => <td key={cell}>{value}</td>)}</tr>)}</tbody></table></div>)}</section>
@@ -99,5 +99,5 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
         <a href={question.externalPracticeUrl} target="_blank" rel="noreferrer">去牛客手写同类题</a>
       </>}<a href="#/learn">返回学习路径</a></section>
       : <section role="status"><DatabaseBuddy /><p>完成！本次获得 {earnedXp} XP。</p><a href={nextHref}>下一步</a></section>)}
-  </main>
+  </section>
 }

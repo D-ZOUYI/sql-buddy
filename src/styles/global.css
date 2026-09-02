@@ -9,7 +9,7 @@ img, svg { display: block; max-width: 100%; }
 table { max-width: 100%; border-collapse: collapse; }
 th, td { padding: .5rem .625rem; border: 1px solid var(--line); text-align: left; }
 caption { padding: .5rem; text-align: left; font-family: var(--font-mono); font-weight: 800; }
-a { color: var(--violet-800); font-weight: 800; text-underline-offset: .2em; }
+a { display: inline-flex; align-items: center; color: var(--violet-800); font-weight: 800; text-underline-offset: .2em; }
 button { cursor: pointer; }
 button:disabled, [aria-disabled="true"] { cursor: not-allowed; opacity: .52; }
 ::selection { color: var(--ink); background: var(--cyan-400); }
@@ -19,7 +19,7 @@ h1 { margin: 0 0 var(--space-2); font-size: clamp(1.75rem, 3vw, 2.5rem); }
 h2 { font-size: 1.2rem; }
 .font-mono, code, .sql-token { font-family: var(--font-mono); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.page-kicker { margin: 0 0 .35rem; color: var(--cyan-600); font-size: .72rem; font-weight: 900; letter-spacing: .12em; }
+.page-kicker { margin: 0 0 .35rem; color: var(--cyan-text); font-size: .72rem; font-weight: 900; letter-spacing: .12em; }
 .page-section { animation: page-enter .34s ease-out both; }
 
 /* layout */
@@ -116,7 +116,7 @@ button.sql-token { transition: transform .14s ease, border-bottom-width .14s eas
 .exercise-actions button:not(.exercise-actions__check) { min-height: 2.75rem; padding: .45rem .7rem; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--violet-800); background: var(--surface); }
 .exercise-actions__check { min-height: 2.75rem; padding: .55rem 1rem; border: 0; border-bottom: var(--press-depth) solid var(--violet-800); border-radius: var(--radius-sm); color: var(--surface); background: var(--violet-600); font: 900 1rem var(--font-display); }
 .feedback-panel, .exercise-shell [role="status"] { padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
-.feedback-panel [data-clause-status="correct"] { color: var(--success); }
+.feedback-panel [data-clause-status="correct"] { color: var(--success-text); }
 .feedback-panel [data-clause-status="missing"], .feedback-panel [data-clause-status="extra"] { color: var(--danger); }
 .feedback-panel [data-clause-status="token"], .feedback-panel [data-clause-status="order"] { color: #a16207; }
 .modal-backdrop { position: fixed; z-index: 10; inset: 0; display: grid; place-items: center; padding: var(--space-3); background: rgb(41 36 61 / .5); }

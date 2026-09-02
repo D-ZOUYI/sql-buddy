@@ -59,6 +59,13 @@ describe('accessible learning shell', () => {
     expect(screen.getByRole('button', { name: /后移 SELECT，/ })).toBeDisabled()
   })
 
+  it('exposes exactly one main landmark on exercise routes', () => {
+    window.history.replaceState(null, '', '/#/exercise/filtering/filter-1')
+    render(<App />)
+
+    expect(screen.getAllByRole('main')).toHaveLength(1)
+  })
+
   it('uses visible focus, minimum target and reduced-motion CSS safeguards', () => {
     expect(globalCss).toContain('min-height: 44px')
     expect(globalCss).toContain(':focus-visible')
