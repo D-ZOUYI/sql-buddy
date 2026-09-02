@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { PROGRESS_STORAGE_KEY } from '../progress/storage'
 import { createInitialProgress, recordSubmission } from '../progress/rules'
@@ -81,5 +81,25 @@ describe('App', () => {
 
     expect(screen.getByRole('heading', { name: /章节挑战：挑选三件平价商品/ })).toBeInTheDocument()
     expect(document.querySelector('[data-page="exercise"]')).toHaveAttribute('data-mode', 'challenge')
+  })
+
+  it('reuses the chapter challenge seed across remounts in the same browser session', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(42)
+    let state = createInitialProgress()
+    for (const questionId of ['filter-1', 'filter-2', 'filter-3']) state = recordSubmission(state, { questionId, correct: true, localDate: '2026-09-01' })
+    window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(state))
+    window.history.replaceState(null, '', '/#/challenge/filtering')
+
+    const first = render(<App />)
+    const firstOrder = [...document.querySelectorAll('[data-token-id]')].map((element) => element.getAttribute('data-token-id'))
+    const storedSeed = window.sessionStorage.getItem('sql-buddy-challenge-seed-filtering')
+    first.unmount()
+    render(<App />)
+    const secondOrder = [...document.querySelectorAll('[data-token-id]')].map((element) => element.getAttribute('data-token-id'))
+
+    expect(storedSeed).not.toBeNull()
+    expect(window.sessionStorage.getItem('sql-buddy-challenge-seed-filtering')).toBe(storedSeed)
+    expect(secondOrder).toEqual(firstOrder)
+    now.mockRestore()
   })
 })

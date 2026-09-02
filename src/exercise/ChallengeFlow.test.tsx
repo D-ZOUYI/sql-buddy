@@ -58,6 +58,8 @@ describe('chapter challenge helpers', () => {
     expect(ascOptions).toEqual([course.chapters[0].questions[2].tokens.find((token) => token.id === 'asc-keyword')])
     expect(tokenOptionSignature({ id: 'same-id', label: 'ASC', kind: 'keyword' })).toBe(tokenOptionSignature({ id: 'different-id', label: 'ASC', kind: 'keyword' }))
     expect(tokenOptionSignature({ id: 'same-id', label: 'ASC', kind: 'keyword' })).not.toBe(tokenOptionSignature({ id: 'same-id', label: 'ASC', kind: 'keyword', startsClause: 'orderBy' }))
+    expect(tokenOptionSignature({ id: 'one', label: 'COUNT(□)', kind: 'semantic', slots: [{ id: 'internal-a', accepts: ['field'] }] }))
+      .toBe(tokenOptionSignature({ id: 'two', label: 'COUNT(□)', kind: 'semantic', slots: [{ id: 'internal-b', accepts: ['field'] }] }))
   })
 
   it('safely keeps the base token set when a chapter has no earlier distractors', () => {
@@ -148,7 +150,7 @@ describe('chapter challenge helpers', () => {
     expect(screen.getByRole('link', { name: '返回学习路径' })).toHaveAttribute('href', '#/learn')
   })
 
-  it('keeps an in-memory completion but withholds the external handoff when persistence fails', async () => {
+  it('keeps the external handoff and copyable URL available when persistence fails', async () => {
     const user = userEvent.setup()
     const before = unlockFiltering()
     const { question } = filteringChallenge()
@@ -160,8 +162,9 @@ describe('chapter challenge helpers', () => {
     await user.click(screen.getByRole('button', { name: '检查答案' }))
 
     expect(screen.getByText(/章节挑战完成/)).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByText(/进度尚未保存/)).toBeInTheDocument())
-    expect(screen.queryByRole('link', { name: '去牛客手写同类题' })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText(/站内进度未保存/)).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: '去牛客手写同类题' })).toHaveAttribute('href', question.externalPracticeUrl)
+    expect(screen.getByText(question.externalPracticeUrl)).toBeInTheDocument()
   })
 
   it('does not alter already-completed challenge progress on replay', async () => {

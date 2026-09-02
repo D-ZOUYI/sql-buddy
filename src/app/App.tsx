@@ -13,6 +13,19 @@ import { formatRoute, navigateToRoute, readHashRoute, subscribeToHashRoute, type
 const learnRoute: AppRoute = { kind: 'learn' }
 let challengeAttemptCounter = 0
 const nextChallengeAttemptSeed = (): string => `${Date.now()}-${++challengeAttemptCounter}`
+const challengeSeedForSession = (chapterId: string): string => {
+  const key = `sql-buddy-challenge-seed-${chapterId}`
+  if (typeof window === 'undefined') return `server-${chapterId}`
+  try {
+    const existing = window.sessionStorage.getItem(key)
+    if (existing) return existing
+    const seed = nextChallengeAttemptSeed()
+    window.sessionStorage.setItem(key, seed)
+    return seed
+  } catch {
+    return nextChallengeAttemptSeed()
+  }
+}
 const ReturnToLearning = () => <a href="#/learn">返回学习路径</a>
 const LockedExercise = () => <section data-page="locked-exercise"><h1>这一关还未解锁</h1><p>先完成前面的章节挑战，再继续推进。</p><ReturnToLearning /></section>
 const LockedChallenge = () => <section data-page="locked-challenge"><h1>挑战尚未解锁</h1><p>完成本章所有题目后即可开启挑战。</p><ReturnToLearning /></section>
@@ -41,7 +54,7 @@ const RouteContent = ({ route }: { readonly route: AppRoute }) => {
   if (!isChapterChallengeUnlocked(state, route.chapterId)) return <LockedChallenge />
   const challenge = deriveChapterChallenge(chapter)
   if (!challenge.question || !challenge.baseQuestion) return <section data-page="challenge-error"><h1>挑战配置无法加载</h1><p>章节 ID：{chapter.id}</p><p>题目 ID：{chapter.questions.at(-1)?.id ?? '未知'}</p><ReturnToLearning /></section>
-  return <ExercisePage key={`challenge:${chapter.id}`} question={challenge.question} chapterId={chapter.id} mode="challenge" challengeSeed={nextChallengeAttemptSeed()} />
+  return <ExercisePage key={`challenge:${chapter.id}`} question={challenge.question} chapterId={chapter.id} mode="challenge" challengeSeed={challengeSeedForSession(chapter.id)} />
 }
 
 const Router = () => {

@@ -55,7 +55,7 @@ export const tokenOptionSignature = (token: SqlTokenDefinition): string => JSON.
   token.label,
   token.kind,
   token.startsClause ?? null,
-  (token.slots ?? []).map((slot) => [slot.id, [...slot.accepts].sort()]),
+  (token.slots ?? []).map((slot) => [...slot.accepts].sort()),
 ])
 
 /** The last lesson question is the challenge base; earlier distractors raise the difficulty. */
