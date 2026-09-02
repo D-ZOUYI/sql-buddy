@@ -9,15 +9,19 @@ export interface TokenBankProps {
   readonly tokens: readonly SqlTokenDefinition[]
   readonly disabled?: boolean
   readonly acceptedKinds?: readonly TokenKind[] | null
+  readonly mode?: 'lesson' | 'challenge'
   readonly onAdd: (token: SqlTokenDefinition) => void
 }
 
-export const TokenBank = ({ tokens, disabled = false, acceptedKinds = null, onAdd }: TokenBankProps) => {
+export const TokenBank = ({ tokens, disabled = false, acceptedKinds = null, mode = 'lesson', onAdd }: TokenBankProps) => {
   const visible = acceptedKinds === null ? tokens : tokens.filter((token) => acceptedKinds.includes(token.kind))
-  return <section className="token-bank" aria-label="SQL 令牌库">
-    <h2>令牌库</h2>
+  const challenge = mode === 'challenge'
+  return <section className="token-bank" aria-label={challenge ? '章节挑战选项' : 'SQL 令牌库'}>
+    <h2>{challenge ? '挑战选项' : '令牌库'}</h2>
     {acceptedKinds !== null && <p role="status">正在填充语义槽位，只显示可用令牌。</p>}
-    {(Object.keys(kindLabel) as TokenKind[]).map((kind) => {
+    {challenge
+      ? <section aria-label="挑战选项">{visible.map((token) => <SqlToken key={token.id} token={token} tokenId={token.id} action="add" disabled={disabled} onClick={() => onAdd(token)} />)}</section>
+      : (Object.keys(kindLabel) as TokenKind[]).map((kind) => {
       const group = visible.filter((token) => token.kind === kind)
       if (group.length === 0) return null
       return <section key={kind} aria-label={kindLabel[kind]}>

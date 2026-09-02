@@ -24,7 +24,7 @@ export const LearnPage = () => {
           <ProgressBar label={`${chapter.title}进度`} value={completed} total={chapter.questions.length} />
           <p>{unlocked ? `${completed}/${chapter.questions.length} 题完成` : '尚未解锁'}</p>
           {unlocked && chapter.questions.map((question) => <a key={question.id} className="learning-path__question font-mono" href={formatRoute({ kind: 'exercise', chapterId: chapter.id, questionId: question.id })}>{question.title}</a>)}
-          {unlocked && <p>{challengeCompleted ? '挑战已完成' : challengeUnlocked ? <a href={formatRoute({ kind: 'challenge', chapterId: chapter.id })}>开启章节挑战</a> : '完成本章题目后解锁挑战'}</p>}
+          {unlocked && <p>{challengeCompleted ? <a href={formatRoute({ kind: 'challenge', chapterId: chapter.id })}>再次挑战</a> : challengeUnlocked ? <a href={formatRoute({ kind: 'challenge', chapterId: chapter.id })}>开启章节挑战</a> : '完成本章题目后解锁挑战'}</p>}
         </li>
       })}
     </ol>

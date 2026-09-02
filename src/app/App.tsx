@@ -6,10 +6,13 @@ import { MistakesPage } from '../pages/MistakesPage'
 import { PracticePage } from '../pages/PracticePage'
 import { StatsPage } from '../pages/StatsPage'
 import { ExercisePage } from '../pages/ExercisePage'
+import { deriveChapterChallenge } from '../exercise/challenge'
 import { ProgressProvider, useProgress } from '../progress/ProgressProvider'
 import { formatRoute, navigateToRoute, readHashRoute, subscribeToHashRoute, type AppRoute } from './hash-route'
 
 const learnRoute: AppRoute = { kind: 'learn' }
+let challengeAttemptCounter = 0
+const nextChallengeAttemptSeed = (): string => `${Date.now()}-${++challengeAttemptCounter}`
 const ReturnToLearning = () => <a href="#/learn">返回学习路径</a>
 const LockedExercise = () => <section data-page="locked-exercise"><h1>这一关还未解锁</h1><p>先完成前面的章节挑战，再继续推进。</p><ReturnToLearning /></section>
 const LockedChallenge = () => <section data-page="locked-challenge"><h1>挑战尚未解锁</h1><p>完成本章所有题目后即可开启挑战。</p><ReturnToLearning /></section>
@@ -36,7 +39,9 @@ const RouteContent = ({ route }: { readonly route: AppRoute }) => {
   const chapter = chapterById(route.chapterId)
   if (!chapter) return <LearnPage />
   if (!isChapterChallengeUnlocked(state, route.chapterId)) return <LockedChallenge />
-  return <section data-page="challenge-placeholder"><h1>{chapter.title}挑战</h1><p>挑战编辑器将在下一步接入。</p><ReturnToLearning /></section>
+  const challenge = deriveChapterChallenge(chapter)
+  if (!challenge.question || !challenge.baseQuestion) return <section data-page="challenge-error"><h1>挑战配置无法加载</h1><p>章节 ID：{chapter.id}</p><p>题目 ID：{chapter.questions.at(-1)?.id ?? '未知'}</p><ReturnToLearning /></section>
+  return <ExercisePage key={`challenge:${chapter.id}`} question={challenge.question} chapterId={chapter.id} mode="challenge" challengeSeed={nextChallengeAttemptSeed()} />
 }
 
 const Router = () => {

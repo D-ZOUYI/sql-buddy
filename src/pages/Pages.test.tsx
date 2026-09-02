@@ -118,7 +118,7 @@ describe('application pages', () => {
     expect(screen.getByLabelText('答案编辑区')).toBeInTheDocument()
   })
 
-  it('renders challenge placeholder once every chapter question is complete', () => {
+  it('renders the chapter challenge editor once every chapter question is complete', () => {
     let state = createInitialProgress()
     for (const questionId of ['filter-1', 'filter-2', 'filter-3']) state = recordSubmission(state, { questionId, correct: true, localDate: '2026-09-01' })
     state = completeChallenge(state, 'filtering', '2026-09-02')
@@ -126,6 +126,20 @@ describe('application pages', () => {
     seed(state)
     at('#/challenge/grouping')
     render(<App />)
-    expect(screen.getByRole('heading', { name: '聚合与分组挑战' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /章节挑战：按月汇总销售额/ })).toBeInTheDocument()
+    expect(document.querySelector('[data-page="exercise"]')).toHaveAttribute('data-mode', 'challenge')
+  })
+
+  it('shows a completed challenge as replayable and unlocks the next chapter', () => {
+    let state = createInitialProgress()
+    for (const questionId of ['filter-1', 'filter-2', 'filter-3']) state = recordSubmission(state, { questionId, correct: true, localDate: '2026-09-01' })
+    state = completeChallenge(state, 'filtering', '2026-09-02')
+    seed(state)
+    at('#/learn')
+    render(<App />)
+
+    expect(screen.getByRole('link', { name: '再次挑战' })).toHaveAttribute('href', '#/challenge/filtering')
+    expect(screen.getByRole('link', { name: '继续下一关' })).toHaveAttribute('href', '#/exercise/grouping/group-1')
+    expect(screen.getByRole('link', { name: '聚合与分组' })).toBeInTheDocument()
   })
 })
