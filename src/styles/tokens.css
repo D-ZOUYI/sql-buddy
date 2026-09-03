@@ -5,6 +5,7 @@
   --brand-edge: #bdcff4;
   --mint: #c9f2df;
   --mint-dark: #0f766e;
+  --mint-text: #0d7068;
   --mint-edge: #8dd3b5;
   --ink: #20283a;
   --body: #354052;
@@ -22,6 +23,7 @@
   --surface: #ffffff;
   --surface-muted: #f0f3f9;
   --muted: #667085;
+  --muted-strong: #626c80;
   --workbench: #20283a;
   --workbench-line: #526078;
   --workbench-control: #303e55;
