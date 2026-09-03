@@ -23,7 +23,7 @@ export const LearnPage = () => {
           <h2>{unlocked ? <a href={formatRoute({ kind: 'exercise', chapterId: chapter.id, questionId: chapter.questions[0].id })}>{chapter.title}</a> : <span aria-disabled="true">{chapter.title}</span>}</h2>
           <ProgressBar label={`${chapter.title}进度`} value={completed} total={chapter.questions.length} />
           <p>{unlocked ? `${completed}/${chapter.questions.length} 题完成` : '尚未解锁'}</p>
-          {unlocked && <div className="learning-path__levels" aria-label={`${chapter.title}关卡`}>{chapter.questions.map((question, questionIndex) => <a key={question.id} className="learning-path__question font-mono" href={formatRoute({ kind: 'exercise', chapterId: chapter.id, questionId: question.id })}><span aria-hidden="true">{questionIndex + 1}</span>{question.title}</a>)}</div>}
+          {unlocked && <div className="learning-path__levels" aria-label={`${chapter.title}关卡`}>{chapter.questions.map((question, questionIndex) => <a key={question.id} className="learning-path__question question-link" href={formatRoute({ kind: 'exercise', chapterId: chapter.id, questionId: question.id })}><span aria-hidden="true">{questionIndex + 1}</span>{question.title}</a>)}</div>}
           {unlocked && <p>{challengeCompleted ? <a href={formatRoute({ kind: 'challenge', chapterId: chapter.id })}>再次挑战</a> : challengeUnlocked ? <a href={formatRoute({ kind: 'challenge', chapterId: chapter.id })}>开启章节挑战</a> : '完成本章题目后解锁挑战'}</p>}
         </li>
       })}

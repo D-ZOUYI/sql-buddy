@@ -96,8 +96,8 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
     {phase === 'correct' && (challenge
       ? <section role="status" aria-live="polite"><DatabaseBuddy /><p>章节挑战完成！本次获得 0 XP。</p>{challengeHandoffReady && <>
         {!persistent && <p>站内进度未保存，但你仍可继续手写练习。可复制地址：<code>{question.externalPracticeUrl}</code></p>}
-        <a href={question.externalPracticeUrl} target="_blank" rel="noreferrer">去牛客手写同类题</a>
-      </>}<a href="#/learn">返回学习路径</a></section>
-      : <section role="status"><DatabaseBuddy /><p>完成！本次获得 {earnedXp} XP。</p><a href={nextHref}>下一步</a></section>)}
+        <a className="pressable-button" data-tone="mint" href={question.externalPracticeUrl} target="_blank" rel="noreferrer">去牛客手写同类题</a>
+      </>}<a className="pressable-button" data-tone="secondary" href="#/learn">返回学习路径</a></section>
+      : <section role="status"><DatabaseBuddy /><p>完成！本次获得 {earnedXp} XP。</p><a className="pressable-button" data-tone="mint" href={nextHref}>下一步</a></section>)}
   </section>
 }
