@@ -40,11 +40,15 @@ export const createProgressStorage = (
   }
   const load = (date = today(), fresh = false): ProgressPersistence => {
     if (loaded && !fresh) return result()
+    const hadLoadedState = loaded
     loaded = true
     if (!adapter || !persistent) return result()
     let raw: string | null
     try { raw = adapter.getItem(PROGRESS_STORAGE_KEY) } catch { persistent = false; return result() }
-    if (raw === null) { state = createInitialProgress(date); return result() }
+    if (raw === null) {
+      if (!hadLoadedState) state = createInitialProgress(date)
+      return result()
+    }
     let parsed: unknown
     try { parsed = JSON.parse(raw) } catch { backupAndRemove(raw); state = createInitialProgress(date); return result() }
     if (record(parsed) && typeof parsed.version === 'number' && parsed.version > 2) {

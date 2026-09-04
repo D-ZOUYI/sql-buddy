@@ -42,6 +42,17 @@ describe('progress storage', () => {
     expect(createProgressStorage(adapter, () => 100).load()).toEqual({ state, persistent: true })
   })
 
+  it('keeps the initial session date when a fresh read still finds no persisted snapshot', () => {
+    const adapter = new MemoryStorage()
+    const storage = createProgressStorage(adapter, () => 100)
+
+    const initial = storage.load('2026-09-04')
+    const fresh = storage.load('2026-09-03', true)
+
+    expect(initial.state.lastObservedDate).toBe('2026-09-04')
+    expect(fresh.state).toBe(initial.state)
+  })
+
   it('migrates version zero while preserving recognizable legacy values', () => {
     const adapter = new MemoryStorage()
     adapter.setItem(PROGRESS_STORAGE_KEY, JSON.stringify({
