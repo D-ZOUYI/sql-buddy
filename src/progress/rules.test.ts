@@ -9,12 +9,15 @@ import {
 } from './rules'
 
 describe('progress rules', () => {
-  it('creates an empty version-one state with the first chapter unlocked', () => {
+  it('creates an empty version-two state with the first chapter unlocked', () => {
     const state = createInitialProgress()
 
-    expect(state).toEqual({
-      version: 1,
+    expect(state).toMatchObject({
+      version: 2,
+      revision: 0,
       xp: 0,
+      gems: 0,
+      freezes: 1,
       streak: 0,
       lastLearningDate: null,
       questions: {},
@@ -50,11 +53,11 @@ describe('progress rules', () => {
     expect(wrong.questions['filter-1']).toEqual({ attempts: 1, completed: false, firstCompletedOn: null, earnedXp: 0, submissionsByDate: { '2026-09-01': 1 } })
     expect(completed.xp).toBe(10)
     expect(completed.questions['filter-1']).toEqual({ attempts: 2, completed: true, firstCompletedOn: '2026-09-01', earnedXp: 10, submissionsByDate: { '2026-09-01': 2 } })
-    expect(repeated.xp).toBe(10)
+    expect(repeated.xp).toBe(15)
     expect(repeated.questions['filter-1']?.attempts).toBe(3)
   })
 
-  it('extends a streak once per day, increments next-day activity, and resets after a missed day', () => {
+  it('extends a streak once per day and consumes a freeze for one missed day', () => {
     const first = recordSubmission(createInitialProgress(), { questionId: 'filter-1', correct: true, localDate: '2026-09-01' })
     const sameDay = recordSubmission(first, { questionId: 'filter-2', correct: true, localDate: '2026-09-01' })
     const nextDay = recordSubmission(sameDay, { questionId: 'filter-3', correct: true, localDate: '2026-09-02' })
@@ -62,7 +65,9 @@ describe('progress rules', () => {
 
     expect(sameDay.streak).toBe(1)
     expect(nextDay.streak).toBe(2)
-    expect(missedDay.streak).toBe(1)
+    expect(missedDay.streak).toBe(3)
+    expect(missedDay.freezes).toBe(0)
+    expect(missedDay.activity['2026-09-03']).toEqual({ kind: 'frozen', source: 'v2' })
     expect(missedDay.lastLearningDate).toBe('2026-09-04')
   })
 
@@ -110,7 +115,7 @@ describe('progress rules', () => {
     expect(isChapterUnlocked(state, 99)).toBe(false)
   })
 
-  it('counts challenge completion as a learning event only once on its date', () => {
+  it('counts a completed challenge review as a later learning event', () => {
     let state = createInitialProgress()
     for (const questionId of ['filter-1', 'filter-2', 'filter-3']) {
       state = recordSubmission(state, { questionId, correct: true, localDate: '2026-09-01' })
@@ -119,8 +124,8 @@ describe('progress rules', () => {
     const repeated = completeChallenge(challenge, 'filtering', '2026-09-03')
 
     expect(challenge.streak).toBe(2)
-    expect(repeated.streak).toBe(2)
-    expect(repeated.lastLearningDate).toBe('2026-09-02')
+    expect(repeated.streak).toBe(3)
+    expect(repeated.lastLearningDate).toBe('2026-09-03')
   })
 
   it('keeps a same-day correction pending and resolves only a later-date first-submit correction', () => {

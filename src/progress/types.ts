@@ -1,3 +1,5 @@
+import type { GrowthState, PurchaseResult, RewardReceipt } from './growth/types'
+
 export type LocalDate = string
 
 export interface QuestionProgress {
@@ -22,11 +24,20 @@ export interface MistakeProgress {
   readonly masteredOn: LocalDate | null
 }
 
-export interface ProgressState {
+export interface LegacyProgressStateV1 {
   readonly version: 1
   readonly xp: number
   readonly streak: number
   readonly lastLearningDate: LocalDate | null
+  readonly questions: Readonly<Record<string, QuestionProgress>>
+  readonly challenges: Readonly<Record<string, ChallengeProgress>>
+  readonly mistakes: Readonly<Record<string, MistakeProgress>>
+  readonly lastRoute: string | null
+}
+
+export interface ProgressState extends GrowthState {
+  readonly version: 2
+  readonly revision: number
   readonly questions: Readonly<Record<string, QuestionProgress>>
   readonly challenges: Readonly<Record<string, ChallengeProgress>>
   readonly mistakes: Readonly<Record<string, MistakeProgress>>
@@ -48,4 +59,12 @@ export interface StorageLike {
 export interface ProgressPersistence {
   readonly state: ProgressState
   readonly persistent: boolean
+}
+
+export type ProgressActionResult =
+  | { readonly accepted: true; readonly state: ProgressState; readonly receipt: RewardReceipt | null }
+  | { readonly accepted: false; readonly state: ProgressState; readonly reason: 'invalid-action' | 'clock-backward' }
+
+export interface PurchaseActionResult extends PurchaseResult {
+  readonly state: ProgressState
 }
