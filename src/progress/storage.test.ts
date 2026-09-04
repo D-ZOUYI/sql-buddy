@@ -32,7 +32,7 @@ class BackupFailureStorage extends MemoryStorage {
 }
 
 describe('progress storage', () => {
-  it('round-trips a valid v1 state under the stable key', () => {
+  it('round-trips a valid v2 state under the stable key', () => {
     const adapter = new MemoryStorage()
     const state = recordSubmission(createInitialProgress(), { questionId: 'filter-1', correct: true, localDate: '2026-09-01' })
     const writer = createProgressStorage(adapter, () => 100)
@@ -59,7 +59,7 @@ describe('progress storage', () => {
     const result = createProgressStorage(adapter, () => 100).load()
 
     expect(result.persistent).toBe(true)
-    expect(result.state.version).toBe(1)
+    expect(result.state.version).toBe(2)
     expect(result.state.xp).toBe(40)
     expect(result.state.streak).toBe(3)
     expect(result.state.questions['filter-1']).toMatchObject({ attempts: 1, completed: true, firstCompletedOn: '2026-09-01', earnedXp: 15, submissionsByDate: { '2026-09-01': 1 } })
@@ -70,16 +70,19 @@ describe('progress storage', () => {
     expect(result.state.mistakes['unknown-question']).toBeUndefined()
     expect(result.state.lastRoute).toBe('/chapter/filtering')
     expect(isProgressState(result.state)).toBe(true)
-    expect(JSON.parse(adapter.getItem(PROGRESS_STORAGE_KEY) ?? '{}').version).toBe(1)
+    expect(JSON.parse(adapter.getItem(PROGRESS_STORAGE_KEY) ?? '{}').version).toBe(2)
   })
 
   it('repairs legacy v1 question records that predate earnedXp without losing progress', () => {
     const adapter = new MemoryStorage()
-    let legacy = recordSubmission(createInitialProgress(), { questionId: 'filter-1', correct: true, localDate: '2026-09-01' })
-    legacy = recordSubmission(legacy, { questionId: 'filter-1', correct: true, localDate: '2026-09-02' })
-    legacy = recordSubmission(legacy, { questionId: 'filter-2', correct: false, localDate: '2026-09-02' })
-    legacy = recordSubmission(legacy, { questionId: 'filter-2', correct: true, localDate: '2026-09-02' })
-    const rawLegacy = structuredClone(legacy) as unknown as { questions: Record<string, Record<string, unknown>> }
+    let current = recordSubmission(createInitialProgress(), { questionId: 'filter-1', correct: true, localDate: '2026-09-01' })
+    current = recordSubmission(current, { questionId: 'filter-1', correct: true, localDate: '2026-09-02' })
+    current = recordSubmission(current, { questionId: 'filter-2', correct: false, localDate: '2026-09-02' })
+    current = recordSubmission(current, { questionId: 'filter-2', correct: true, localDate: '2026-09-02' })
+    const rawLegacy = structuredClone({
+      version: 1, xp: 25, streak: current.streak, lastLearningDate: current.lastLearningDate,
+      questions: current.questions, challenges: current.challenges, mistakes: current.mistakes, lastRoute: current.lastRoute,
+    }) as unknown as { questions: Record<string, Record<string, unknown>> }
     for (const question of Object.values(rawLegacy.questions)) delete question.earnedXp
     adapter.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(rawLegacy))
 
@@ -91,6 +94,7 @@ describe('progress storage', () => {
     expect(result.state.questions['filter-2'].earnedXp).toBe(10)
     expect(isProgressState(result.state)).toBe(true)
     expect(JSON.parse(adapter.getItem(PROGRESS_STORAGE_KEY) ?? '{}').questions['filter-1'].earnedXp).toBe(15)
+    expect(JSON.parse(adapter.getItem(PROGRESS_STORAGE_KEY) ?? '{}').version).toBe(2)
   })
 
   it('backs up corrupt JSON before clearing it and returns a fresh state', () => {
@@ -163,7 +167,7 @@ describe('progress storage', () => {
     expect(isProgressState(invalidStreakDate)).toBe(false)
   })
 
-  it('keeps corrupt backups when reset removes the primary state', () => {
+  it('keeps corrupt backups when reset replaces the primary state', () => {
     const adapter = new MemoryStorage()
     adapter.setItem(PROGRESS_STORAGE_KEY, '{bad')
     const storage = createProgressStorage(adapter, () => 3456)
@@ -171,7 +175,7 @@ describe('progress storage', () => {
     storage.save(recordSubmission(createInitialProgress(), { questionId: 'filter-1', correct: true, localDate: '2026-09-01' }))
 
     expect(storage.reset()).toEqual({ state: createInitialProgress(), persistent: true })
-    expect(adapter.getItem(PROGRESS_STORAGE_KEY)).toBeNull()
+    expect(JSON.parse(adapter.getItem(PROGRESS_STORAGE_KEY) ?? '{}').version).toBe(2)
     expect(adapter.getItem('sql-buddy-progress-corrupt-3456')).toBe('{bad')
   })
 

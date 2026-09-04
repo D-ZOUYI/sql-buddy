@@ -12,6 +12,8 @@
 
 ## 执行边界
 
+执行状态（2026-09-04）：Task 1–2 已实现；规则与迁移定向测试及生产构建通过。Task 3 的事务协调器为下一步。
+
 - 工作目录固定为 `D:/阿里云hadoop/SQL练习网站/.worktrees/sql-learning-mvp`，沿用 `feature/sql-learning-mvp`。
 - 前置规则内核及 184 项测试已经通过：`src/progress/growth/`。
 - 本批改变真实状态和动作，但只做最小文字反馈；状态条、今日卡、日历和商店的完整页面属于第三批。
