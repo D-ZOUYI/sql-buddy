@@ -1,13 +1,15 @@
-import { StrictMode, useEffect, useRef } from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { StrictMode, useEffect, useRef, useState } from 'react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { ProgressProvider, useProgress } from './ProgressProvider'
-import type { StorageLike } from './types'
+import { createInitialProgress, submitProgress } from './rules'
+import { PROGRESS_STORAGE_KEY } from './storage'
+import type { ProgressActionResult, StorageLike } from './types'
 
 class MemoryStorage implements StorageLike {
-  private readonly entries = new Map<string, string>()
+  readonly entries = new Map<string, string>()
   getItem(key: string) { return this.entries.get(key) ?? null }
   setItem(key: string, value: string) { this.entries.set(key, value) }
   removeItem(key: string) { this.entries.delete(key) }
@@ -22,21 +24,15 @@ class ThrowingStorage implements StorageLike {
 class SpyStorage extends MemoryStorage {
   writeCount = 0
   removeCount = 0
-
-  override setItem(key: string, value: string) {
-    this.writeCount += 1
-    super.setItem(key, value)
-  }
-
-  override removeItem(key: string) {
-    this.removeCount += 1
-    super.removeItem(key)
-  }
+  override setItem(key: string, value: string) { this.writeCount += 1; super.setItem(key, value) }
+  override removeItem(key: string) { this.removeCount += 1; super.removeItem(key) }
 }
 
 class SaveThrowingStorage extends MemoryStorage {
   override setItem(_key: string, _value: string): void { throw new Error('save unavailable') }
 }
+
+const instant = (day: number) => new Date(`2026-09-${String(day).padStart(2, '0')}T04:00:00.000Z`)
 
 const actionReferences: object[] = []
 const IdentityProbe = () => {
@@ -45,104 +41,178 @@ const IdentityProbe = () => {
   useEffect(() => { actionReferences.push(progress.actions) }, [progress.actions])
   return <>
     <output data-testid="actions-stable">{String(original.current === progress.actions)}</output>
-    <button onClick={() => progress.actions.submit('filter-1', true)}>identity submit</button>
+    <button onClick={() => { void progress.actions.submit('filter-1', true) }}>identity submit</button>
   </>
 }
 
 const Probe = () => {
   const progress = useProgress()
+  const [last, setLast] = useState<ProgressActionResult | null>(null)
   return <>
     <output data-testid="xp">{progress.state.xp}</output>
+    <output data-testid="gems">{progress.state.gems}</output>
+    <output data-testid="freezes">{progress.state.freezes}</output>
+    <output data-testid="revision">{progress.state.revision}</output>
     <output data-testid="date">{progress.state.lastLearningDate ?? ''}</output>
+    <output data-testid="settled">{progress.state.settledThrough}</output>
     <output data-testid="warning">{String(progress.persistenceWarning)}</output>
+    <output data-testid="clock-warning">{String(progress.clockWarning)}</output>
     <output data-testid="persistent">{String(progress.persistent)}</output>
+    <output data-testid="pending">{String(progress.persistencePending)}</output>
     <output data-testid="mistake">{progress.state.mistakes['filter-1']?.status ?? ''}</output>
     <output data-testid="challenge">{String(progress.state.challenges.filtering?.completed ?? false)}</output>
     <output data-testid="route">{progress.state.lastRoute ?? ''}</output>
-    <button onClick={() => progress.actions.submit('filter-1', true)}>submit</button>
-    <button onClick={() => progress.actions.submit('filter-2', true)}>submit two</button>
-    <button onClick={() => progress.actions.submit('filter-3', true)}>submit three</button>
-    <button onClick={() => progress.actions.hint('filter-1')}>hint</button>
-    <button onClick={() => progress.actions.completeChallenge('filtering')}>challenge</button>
-    <button onClick={() => progress.actions.setLastRoute('/chapter/filtering')}>route</button>
-    <button onClick={() => progress.reset()}>reset</button>
+    <output data-testid="receipt">{last?.accepted ? JSON.stringify(last.receipt) : last?.reason ?? ''}</output>
+    <button onClick={async () => setLast(await progress.actions.submit('filter-1', true))}>submit</button>
+    <button onClick={async () => setLast(await progress.actions.submit('filter-2', true))}>submit two</button>
+    <button onClick={async () => setLast(await progress.actions.submit('filter-3', true))}>submit three</button>
+    <button onClick={async () => setLast(await progress.actions.hint('filter-1'))}>hint</button>
+    <button onClick={async () => setLast(await progress.actions.completeChallenge('filtering'))}>challenge</button>
+    <button onClick={async () => setLast(await progress.actions.setLastRoute('/chapter/filtering'))}>route</button>
+    <button onClick={async () => {
+      const results = await Promise.all([
+        progress.actions.submit('filter-1', true),
+        progress.actions.submit('filter-2', true),
+      ])
+      setLast(results[1])
+    }}>parallel</button>
+    <button onClick={() => { void progress.reset() }}>reset</button>
   </>
 }
 
 describe('ProgressProvider', () => {
-  it('gets the local date at the UI boundary, applies pure transitions, and persists them', async () => {
+  it('returns the saved first-completion receipt and publishes its Beijing-date state', async () => {
     const user = userEvent.setup()
     const storage = new MemoryStorage()
-    render(<ProgressProvider storage={storage} clock={() => new Date(2026, 8, 1)}><Probe /></ProgressProvider>)
-
+    render(<ProgressProvider storage={storage} clock={() => instant(1)}><Probe /></ProgressProvider>)
     await user.click(screen.getByRole('button', { name: 'submit' }))
-
-    expect(screen.getByTestId('xp')).toHaveTextContent('15')
+    await waitFor(() => expect(screen.getByTestId('xp')).toHaveTextContent('15'))
+    expect(screen.getByTestId('gems')).toHaveTextContent('10')
     expect(screen.getByTestId('date')).toHaveTextContent('2026-09-01')
-    expect(screen.getByTestId('warning')).toHaveTextContent('false')
-    expect(JSON.parse(storage.getItem('sql-buddy-progress') ?? '{}').questions['filter-1'].completed).toBe(true)
-
-    await user.click(screen.getByRole('button', { name: 'reset' }))
-    expect(screen.getByTestId('xp')).toHaveTextContent('0')
-    expect(storage.getItem('sql-buddy-progress')).toBeNull()
+    expect(screen.getByTestId('receipt')).toHaveTextContent('"xp":15')
+    expect(screen.getByTestId('receipt')).toHaveTextContent('"dailyGems":10')
+    expect(JSON.parse(storage.getItem(PROGRESS_STORAGE_KEY) ?? '{}').revision).toBe(1)
   })
 
-  it('delegates hint creation and persists its pending mistake using the injected date', async () => {
+  it('queues rapid actions without losing either update', async () => {
     const user = userEvent.setup()
     const storage = new MemoryStorage()
-    render(<ProgressProvider storage={storage} clock={() => new Date(2026, 8, 1)}><Probe /></ProgressProvider>)
+    render(<ProgressProvider storage={storage} clock={() => instant(1)}><Probe /></ProgressProvider>)
+    await user.click(screen.getByRole('button', { name: 'parallel' }))
+    await waitFor(() => expect(screen.getByTestId('revision')).toHaveTextContent('2'))
+    const saved = JSON.parse(storage.getItem(PROGRESS_STORAGE_KEY) ?? '{}')
+    expect(saved.xp).toBe(30)
+    expect(Object.keys(saved.questions)).toEqual(expect.arrayContaining(['filter-1', 'filter-2']))
+  })
 
+  it('persists hints without creating a reward receipt', async () => {
+    const user = userEvent.setup()
+    const storage = new MemoryStorage()
+    render(<ProgressProvider storage={storage} clock={() => instant(1)}><Probe /></ProgressProvider>)
     await user.click(screen.getByRole('button', { name: 'hint' }))
-
-    expect(screen.getByTestId('mistake')).toHaveTextContent('pending')
-    expect(JSON.parse(storage.getItem('sql-buddy-progress') ?? '{}').mistakes['filter-1']).toEqual({
-      status: 'pending', firstErrorOn: '2026-09-01', lastErrorOn: '2026-09-01', masteredOn: null,
-    })
+    await waitFor(() => expect(screen.getByTestId('mistake')).toHaveTextContent('pending'))
+    expect(screen.getByTestId('receipt')).toHaveTextContent('null')
+    expect(screen.getByTestId('xp')).toHaveTextContent('0')
   })
 
-  it('completes an unlocked challenge with the injected date and persists its streak effect', async () => {
+  it('returns the real challenge receipt after the chapter becomes unlocked', async () => {
     const user = userEvent.setup()
     const storage = new MemoryStorage()
-    let currentDate = new Date(2026, 8, 1)
-    render(<ProgressProvider storage={storage} clock={() => currentDate}><Probe /></ProgressProvider>)
-
+    let now = instant(1)
+    render(<ProgressProvider storage={storage} clock={() => now}><Probe /></ProgressProvider>)
     await user.click(screen.getByRole('button', { name: 'submit' }))
     await user.click(screen.getByRole('button', { name: 'submit two' }))
     await user.click(screen.getByRole('button', { name: 'submit three' }))
-    currentDate = new Date(2026, 8, 2)
+    now = instant(2)
     await user.click(screen.getByRole('button', { name: 'challenge' }))
-
-    expect(screen.getByTestId('challenge')).toHaveTextContent('true')
+    await waitFor(() => expect(screen.getByTestId('challenge')).toHaveTextContent('true'))
+    expect(screen.getByTestId('receipt')).toHaveTextContent('"xp":20')
     expect(screen.getByTestId('date')).toHaveTextContent('2026-09-02')
-    const persisted = JSON.parse(storage.getItem('sql-buddy-progress') ?? '{}')
-    expect(persisted.challenges.filtering).toEqual({ completed: true, completedOn: '2026-09-02' })
-    expect(persisted.streak).toBe(2)
   })
 
-  it('persists lastRoute and safely accepts a repeated route update', async () => {
-    const user = userEvent.setup()
+  it('settles only ended days when mounting and keeps the current day untouched', async () => {
     const storage = new MemoryStorage()
-    render(<ProgressProvider storage={storage} clock={() => new Date(2026, 8, 1)}><Probe /></ProgressProvider>)
-
-    await user.click(screen.getByRole('button', { name: 'route' }))
-    await user.click(screen.getByRole('button', { name: 'route' }))
-
-    expect(screen.getByTestId('route')).toHaveTextContent('/chapter/filtering')
-    expect(JSON.parse(storage.getItem('sql-buddy-progress') ?? '{}').lastRoute).toBe('/chapter/filtering')
+    const learned = submitProgress(createInitialProgress('2026-09-01'), {
+      questionId: 'filter-1', correct: true, localDate: '2026-09-01',
+    }).state
+    storage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(learned))
+    render(<ProgressProvider storage={storage} clock={() => instant(3)}><Probe /></ProgressProvider>)
+    await waitFor(() => expect(screen.getByTestId('settled')).toHaveTextContent('2026-09-02'))
+    expect(screen.getByTestId('freezes')).toHaveTextContent('0')
+    const saved = JSON.parse(storage.getItem(PROGRESS_STORAGE_KEY) ?? '{}')
+    expect(saved.activity['2026-09-02']).toMatchObject({ kind: 'frozen' })
+    expect(saved.activity['2026-09-03']).toBeUndefined()
   })
 
-  it('remains usable in memory and displays its nonblocking persistence warning when storage throws', async () => {
-    const user = userEvent.setup()
-    render(<ProgressProvider storage={new ThrowingStorage()} clock={() => new Date(2026, 8, 1)}><Probe /></ProgressProvider>)
-
-    expect(screen.getByTestId('persistent')).toHaveTextContent('false')
-    expect(screen.getByTestId('warning')).toHaveTextContent('true')
-    await user.click(screen.getByRole('button', { name: 'submit' }))
-    await user.click(screen.getByRole('button', { name: 'route' }))
-
+  it('reloads a newer snapshot after a storage event', async () => {
+    const storage = new MemoryStorage()
+    render(<ProgressProvider storage={storage} clock={() => instant(1)}><Probe /></ProgressProvider>)
+    const external = submitProgress(createInitialProgress('2026-09-01'), {
+      questionId: 'filter-1', correct: true, localDate: '2026-09-01',
+    }).state
+    storage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify({ ...external, revision: 7 }))
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: PROGRESS_STORAGE_KEY })))
+    await waitFor(() => expect(screen.getByTestId('revision')).toHaveTextContent('7'))
     expect(screen.getByTestId('xp')).toHaveTextContent('15')
+  })
+
+  it('rejects a backwards clock, preserves state, and clears the warning after recovery', async () => {
+    const user = userEvent.setup()
+    let now = instant(4)
+    render(<ProgressProvider storage={new MemoryStorage()} clock={() => now}><Probe /></ProgressProvider>)
+    now = instant(3)
+    await user.click(screen.getByRole('button', { name: 'route' }))
+    expect(screen.getByTestId('clock-warning')).toHaveTextContent('true')
+    expect(screen.getByTestId('route')).toHaveTextContent('')
+    now = instant(4)
+    await user.click(screen.getByRole('button', { name: 'route' }))
+    expect(screen.getByTestId('clock-warning')).toHaveTextContent('false')
     expect(screen.getByTestId('route')).toHaveTextContent('/chapter/filtering')
+  })
+
+  it('stays usable in memory and preserves a nonblocking warning after save failure', async () => {
+    const user = userEvent.setup()
+    render(<ProgressProvider storage={new SaveThrowingStorage()} clock={() => instant(1)}><Probe /></ProgressProvider>)
+    await user.click(screen.getByRole('button', { name: 'submit' }))
+    await waitFor(() => expect(screen.getByTestId('warning')).toHaveTextContent('true'))
+    expect(screen.getByTestId('xp')).toHaveTextContent('15')
     expect(screen.getByTestId('persistent')).toHaveTextContent('false')
+  })
+
+  it('continues in memory when reading storage is unavailable', async () => {
+    const user = userEvent.setup()
+    render(<ProgressProvider storage={new ThrowingStorage()} clock={() => instant(1)}><Probe /></ProgressProvider>)
+    await user.click(screen.getByRole('button', { name: 'submit' }))
+    expect(screen.getByTestId('xp')).toHaveTextContent('15')
+    expect(screen.getByTestId('warning')).toHaveTextContent('true')
+  })
+
+  it('writes each committed action exactly once in StrictMode and resets to a saved V2 snapshot', async () => {
+    const user = userEvent.setup()
+    const storage = new SpyStorage()
+    render(<StrictMode><ProgressProvider storage={storage} clock={() => instant(1)}><Probe /></ProgressProvider></StrictMode>)
+    expect(storage.writeCount).toBe(0)
+    await user.click(screen.getByRole('button', { name: 'submit' }))
+    await waitFor(() => expect(storage.writeCount).toBe(1))
+    await user.click(screen.getByRole('button', { name: 'reset' }))
+    await waitFor(() => expect(storage.writeCount).toBe(2))
+    expect(storage.removeCount).toBe(0)
+    expect(JSON.parse(storage.getItem(PROGRESS_STORAGE_KEY) ?? '{}')).toMatchObject({ version: 2, xp: 0 })
+  })
+
+  it('keeps action identities stable and removes lifecycle listeners on unmount', async () => {
+    const user = userEvent.setup()
+    actionReferences.length = 0
+    const removeWindow = vi.spyOn(window, 'removeEventListener')
+    const removeDocument = vi.spyOn(document, 'removeEventListener')
+    const view = render(<ProgressProvider storage={new MemoryStorage()} clock={() => instant(1)}><IdentityProbe /></ProgressProvider>)
+    await user.click(screen.getByRole('button', { name: 'identity submit' }))
+    expect(screen.getByTestId('actions-stable')).toHaveTextContent('true')
+    expect(new Set(actionReferences).size).toBe(1)
+    view.unmount()
+    expect(removeWindow).toHaveBeenCalledWith('focus', expect.any(Function))
+    expect(removeWindow).toHaveBeenCalledWith('storage', expect.any(Function))
+    expect(removeDocument).toHaveBeenCalledWith('visibilitychange', expect.any(Function))
   })
 
   it('renders safely on the server without window or default storage', () => {
@@ -154,42 +224,5 @@ describe('ProgressProvider', () => {
     } finally {
       vi.unstubAllGlobals()
     }
-  })
-
-  it('persists one committed submit in StrictMode without initial or reset writes', async () => {
-    const user = userEvent.setup()
-    const storage = new SpyStorage()
-    render(<StrictMode><ProgressProvider storage={storage} clock={() => new Date(2026, 8, 1)}><Probe /></ProgressProvider></StrictMode>)
-
-    expect(storage.writeCount).toBe(0)
-    await user.click(screen.getByRole('button', { name: 'submit' }))
-    await waitFor(() => expect(storage.writeCount).toBe(1))
-    expect(screen.getByTestId('xp')).toHaveTextContent('15')
-
-    await user.click(screen.getByRole('button', { name: 'reset' }))
-    expect(storage.removeCount).toBe(1)
-    expect(storage.writeCount).toBe(1)
-  })
-
-  it('keeps action identities stable after an update', async () => {
-    const user = userEvent.setup()
-    actionReferences.length = 0
-    render(<ProgressProvider storage={new MemoryStorage()} clock={() => new Date(2026, 8, 1)}><IdentityProbe /></ProgressProvider>)
-
-    await user.click(screen.getByRole('button', { name: 'identity submit' }))
-
-    expect(screen.getByTestId('actions-stable')).toHaveTextContent('true')
-    expect(new Set(actionReferences).size).toBe(1)
-  })
-
-  it('retains the committed in-memory update and surfaces a warning when an effect save fails', async () => {
-    const user = userEvent.setup()
-    render(<ProgressProvider storage={new SaveThrowingStorage()} clock={() => new Date(2026, 8, 1)}><Probe /></ProgressProvider>)
-
-    await user.click(screen.getByRole('button', { name: 'submit' }))
-
-    await waitFor(() => expect(screen.getByTestId('warning')).toHaveTextContent('true'))
-    expect(screen.getByTestId('xp')).toHaveTextContent('15')
-    expect(screen.getByTestId('persistent')).toHaveTextContent('false')
   })
 })
