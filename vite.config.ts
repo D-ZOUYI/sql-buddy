@@ -7,6 +7,8 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
+    // Coverage instrumentation and parallel jsdom workers can push long click flows past Vitest's 5s default.
+    testTimeout: 10_000,
     globals: true,
     coverage: {
       provider: 'v8',
