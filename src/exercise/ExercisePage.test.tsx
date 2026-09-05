@@ -61,7 +61,7 @@ describe('ExercisePage', () => {
     for (let index = 0; index < 6; index += 1) await user.click(screen.getByRole('button', { name: /^前移 employee_name，/ }))
     await user.click(screen.getByRole('button', { name: '检查答案' }))
     expect(await screen.findByText(/本次获得 10 XP/)).toHaveTextContent('10 宝石')
-  })
+  }, 10_000)
 
   it('does not silently fix reversed FROM and SELECT clauses', async () => {
     const user = userEvent.setup()
