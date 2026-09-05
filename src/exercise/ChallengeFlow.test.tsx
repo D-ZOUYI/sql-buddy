@@ -5,7 +5,7 @@ import { course } from '../course'
 import { ExercisePage } from '../pages/ExercisePage'
 import { TokenBank } from './TokenBank'
 import { ProgressProvider } from '../progress/ProgressProvider'
-import { createInitialProgress, recordSubmission } from '../progress/rules'
+import { completeChallenge, createInitialProgress, recordSubmission } from '../progress/rules'
 import { PROGRESS_STORAGE_KEY } from '../progress/storage'
 import type { StorageLike } from '../progress/types'
 import { deriveChapterChallenge, shuffleWithSeed, tokenOptionSignature } from './challenge'
@@ -23,8 +23,9 @@ describe('chapter challenge helpers', () => {
     if (!challenge.question || !challenge.baseQuestion) throw new Error('fixture challenge is invalid')
     return challenge
   }
+  const testClock = () => new Date('2026-09-02T04:00:00.000Z')
   const unlockFiltering = () => {
-    let state = createInitialProgress()
+    let state = createInitialProgress('2026-09-01')
     for (const questionId of ['filter-1', 'filter-2', 'filter-3']) state = recordSubmission(state, { questionId, correct: true, localDate: '2026-09-01' })
     window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(state))
     return state
@@ -119,13 +120,16 @@ describe('chapter challenge helpers', () => {
     const before = unlockFiltering()
     const { question } = filteringChallenge()
     if (!question) throw new Error('fixture challenge is invalid')
-    render(<ProgressProvider><ExercisePage question={question} chapterId="filtering" mode="challenge" challengeSeed="incorrect" /></ProgressProvider>)
+    render(<ProgressProvider clock={testClock}><ExercisePage question={question} chapterId="filtering" mode="challenge" challengeSeed="incorrect" /></ProgressProvider>)
 
     await user.click(screen.getByRole('button', { name: '添加 >=' }))
     await user.click(screen.getByRole('button', { name: '检查答案' }))
 
     expect(screen.getByRole('button', { name: '检查答案' })).toBeEnabled()
-    expect(JSON.parse(window.localStorage.getItem(PROGRESS_STORAGE_KEY) ?? '{}')).toEqual(before)
+    const after = JSON.parse(window.localStorage.getItem(PROGRESS_STORAGE_KEY) ?? '{}')
+    expect(after.questions).toEqual(before.questions)
+    expect(after.mistakes).toEqual(before.mistakes)
+    expect(after.challenges).toEqual(before.challenges)
   })
 
   it('persists a correct challenge before exposing its external practice action without base XP', async () => {
@@ -133,15 +137,15 @@ describe('chapter challenge helpers', () => {
     const before = unlockFiltering()
     const { question, baseQuestion } = filteringChallenge()
     if (!question || !baseQuestion) throw new Error('fixture challenge is invalid')
-    render(<ProgressProvider><ExercisePage question={question} chapterId="filtering" mode="challenge" challengeSeed="correct" /></ProgressProvider>)
+    render(<ProgressProvider clock={testClock}><ExercisePage question={question} chapterId="filtering" mode="challenge" challengeSeed="correct" /></ProgressProvider>)
 
     await enterAcceptedAnswer(user)
     await user.click(screen.getByRole('button', { name: '检查答案' }))
 
-    expect(screen.getByRole('status')).toHaveTextContent('本次获得 0 XP')
     await waitFor(() => expect(JSON.parse(window.localStorage.getItem(PROGRESS_STORAGE_KEY) ?? '{}').challenges.filtering.completed).toBe(true))
+    expect(screen.getByRole('status')).toHaveTextContent('本次获得 20 XP')
     const stored = JSON.parse(window.localStorage.getItem(PROGRESS_STORAGE_KEY) ?? '{}')
-    expect(stored.xp).toBe(before.xp)
+    expect(stored.xp).toBe(before.xp + 20)
     expect(stored.questions[baseQuestion.id]).toEqual(before.questions[baseQuestion.id])
     const practice = screen.getByRole('link', { name: '去牛客手写同类题' })
     expect(practice).toHaveAttribute('href', baseQuestion.externalPracticeUrl)
@@ -156,29 +160,32 @@ describe('chapter challenge helpers', () => {
     const { question } = filteringChallenge()
     if (!question) throw new Error('fixture challenge is invalid')
     const storage = new ChallengeSaveFailureStorage(JSON.stringify(before))
-    render(<ProgressProvider storage={storage}><ExercisePage question={question} chapterId="filtering" mode="challenge" challengeSeed="save-failure" /></ProgressProvider>)
+    render(<ProgressProvider storage={storage} clock={testClock}><ExercisePage question={question} chapterId="filtering" mode="challenge" challengeSeed="save-failure" /></ProgressProvider>)
 
     await enterAcceptedAnswer(user)
     await user.click(screen.getByRole('button', { name: '检查答案' }))
 
     expect(screen.getByText(/章节挑战完成/)).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByText(/站内进度未保存/)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(/仅本页有效，尚未保存/)).toBeInTheDocument())
     expect(screen.getByRole('link', { name: '去牛客手写同类题' })).toHaveAttribute('href', question.externalPracticeUrl)
     expect(screen.getByText(question.externalPracticeUrl)).toBeInTheDocument()
   })
 
-  it('does not alter already-completed challenge progress on replay', async () => {
+  it('keeps challenge completion history and awards five XP on a later-day replay', async () => {
     const user = userEvent.setup()
     const unlocked = unlockFiltering()
-    const completed = { ...unlocked, challenges: { filtering: { completed: true, completedOn: '2026-09-02' } } }
+    const completed = completeChallenge(unlocked, 'filtering', '2026-09-02')
     window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(completed))
     const { question } = filteringChallenge()
     if (!question) throw new Error('fixture challenge is invalid')
-    render(<ProgressProvider><ExercisePage question={question} chapterId="filtering" mode="challenge" challengeSeed="replay" /></ProgressProvider>)
+    render(<ProgressProvider clock={() => new Date('2026-09-03T04:00:00.000Z')}><ExercisePage question={question} chapterId="filtering" mode="challenge" challengeSeed="replay" /></ProgressProvider>)
 
     await enterAcceptedAnswer(user)
     await user.click(screen.getByRole('button', { name: '检查答案' }))
 
-    await waitFor(() => expect(JSON.parse(window.localStorage.getItem(PROGRESS_STORAGE_KEY) ?? '{}')).toEqual(completed))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('本次获得 5 XP'))
+    const after = JSON.parse(window.localStorage.getItem(PROGRESS_STORAGE_KEY) ?? '{}')
+    expect(after.challenges.filtering).toEqual(completed.challenges.filtering)
+    expect(after.xp).toBe(completed.xp + 5)
   })
 })

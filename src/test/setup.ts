@@ -4,6 +4,10 @@ import { afterEach, beforeEach } from 'vitest'
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/#/learn')
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: { request: async (_name: string, callback: () => unknown) => await callback() },
+  })
 })
 
 afterEach(() => {

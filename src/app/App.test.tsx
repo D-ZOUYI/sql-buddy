@@ -55,7 +55,7 @@ describe('App', () => {
       await user.click(screen.getByRole('button', { name: `添加 ${label}` }))
     }
     await user.click(screen.getByRole('button', { name: '检查答案' }))
-    expect(screen.getByText('完成！本次获得 15 XP。')).toBeInTheDocument()
+    expect(await screen.findByText(/完成！本次获得 15 XP/)).toBeInTheDocument()
 
     window.location.hash = '#/exercise/filtering/filter-2'
     await waitFor(() => expect(screen.getByRole('heading', { name: '按最新顺序查看已付款订单' })).toBeInTheDocument())

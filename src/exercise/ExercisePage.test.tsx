@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest'
 import { course } from '../course'
 import { addToken, emptyAnswer } from '../composer/composer'
 import { ProgressProvider } from '../progress/ProgressProvider'
+import { createInitialProgress } from '../progress/rules'
+import { PROGRESS_STORAGE_KEY } from '../progress/storage'
+import type { StorageLike } from '../progress/types'
 import { ExercisePage } from '../pages/ExercisePage'
 import { ClauseBoard } from './ClauseBoard'
 import { validateAnswer } from '../validation/validate-answer'
@@ -12,9 +15,17 @@ const filterOne = course.chapters[0].questions.find((question) => question.id ==
 const groupOne = course.chapters[1].questions.find((question) => question.id === 'group-1')!
 const joinThree = course.chapters[2].questions.find((question) => question.id === 'join-3')!
 
-const renderExercise = (question = filterOne) => render(<ProgressProvider><ExercisePage question={question} chapterId={question === groupOne ? 'grouping' : 'filtering'} /></ProgressProvider>)
+const day = (value: number) => new Date(`2026-09-${String(value).padStart(2, '0')}T04:00:00.000Z`)
+const renderExercise = (question = filterOne, clock: () => Date = () => day(1)) => render(<ProgressProvider clock={clock}><ExercisePage question={question} chapterId={question === groupOne ? 'grouping' : 'filtering'} /></ProgressProvider>)
 const add = async (user: ReturnType<typeof userEvent.setup>, labels: readonly string[]) => {
   for (const label of labels) await user.click(screen.getByRole('button', { name: `添加 ${label}` }))
+}
+
+class SeedStorage implements StorageLike {
+  constructor(private raw: string | null) {}
+  getItem(key: string) { return key === PROGRESS_STORAGE_KEY ? this.raw : null }
+  setItem(key: string, value: string) { if (key === PROGRESS_STORAGE_KEY) this.raw = value }
+  removeItem(key: string) { if (key === PROGRESS_STORAGE_KEY) this.raw = null }
 }
 
 describe('ExercisePage', () => {
@@ -49,7 +60,7 @@ describe('ExercisePage', () => {
     await user.click(screen.getByRole('button', { name: '添加 employee_name' }))
     for (let index = 0; index < 6; index += 1) await user.click(screen.getByRole('button', { name: /^前移 employee_name，/ }))
     await user.click(screen.getByRole('button', { name: '检查答案' }))
-    expect(screen.getByText('完成！本次获得 10 XP。')).toBeInTheDocument()
+    expect(await screen.findByText(/本次获得 10 XP/)).toHaveTextContent('10 宝石')
   })
 
   it('does not silently fix reversed FROM and SELECT clauses', async () => {
@@ -73,15 +84,16 @@ describe('ExercisePage', () => {
     await waitFor(() => expect(JSON.parse(window.localStorage.getItem('sql-buddy-progress') ?? '{}').mistakes['filter-1'].status).toBe('pending'))
   })
 
-  it('records rapid check clicks once each and reveals one configured hint for each hint click', async () => {
+  it('prevents duplicate checks while one action is saving and reveals one configured hint per click', async () => {
     const user = userEvent.setup()
     const twoHints = { ...filterOne, hints: ['先从 SELECT 开始。', '再确认 WHERE 的比较条件。'] }
-    render(<ProgressProvider><ExercisePage question={twoHints} chapterId="filtering" /></ProgressProvider>)
+    render(<ProgressProvider clock={() => day(1)}><ExercisePage question={twoHints} chapterId="filtering" /></ProgressProvider>)
 
     const check = screen.getByRole('button', { name: '检查答案' })
     fireEvent.click(check)
+    expect(check).toBeDisabled()
     fireEvent.click(check)
-    await waitFor(() => expect(JSON.parse(window.localStorage.getItem('sql-buddy-progress') ?? '{}').questions['filter-1'].attempts).toBe(2))
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem('sql-buddy-progress') ?? '{}').questions['filter-1'].attempts).toBe(1))
 
     await user.click(screen.getByRole('button', { name: '提示' }))
     expect(screen.getByText(twoHints.hints[0])).toBeInTheDocument()
@@ -158,7 +170,7 @@ describe('ExercisePage', () => {
     renderExercise()
     await add(user, ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000'])
     await user.click(screen.getByRole('button', { name: '检查答案' }))
-    expect(screen.getByText('完成！本次获得 15 XP。')).toBeInTheDocument()
+    expect(await screen.findByText(/本次获得 15 XP/)).toHaveTextContent('10 宝石')
     expect(screen.getByRole('button', { name: '添加 SELECT' })).toBeDisabled()
     expect(screen.getByRole('button', { name: /^删除 SELECT，/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: '检查答案' })).toBeDisabled()
@@ -166,7 +178,7 @@ describe('ExercisePage', () => {
     expect(screen.getByRole('link', { name: '下一步' })).toHaveAttribute('href', '#/exercise/filtering/filter-2')
   })
 
-  it('shows zero XP when a previously completed question is replayed', async () => {
+  it('explains that a same-day replay has already received its reward', async () => {
     const user = userEvent.setup()
     const first = renderExercise()
     await add(user, ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000'])
@@ -177,7 +189,37 @@ describe('ExercisePage', () => {
     renderExercise()
     await add(user, ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000'])
     await user.click(screen.getByRole('button', { name: '检查答案' }))
-    expect(screen.getByText('完成！本次获得 0 XP。')).toBeInTheDocument()
+    expect(await screen.findByText(/今日奖励已获得/)).toBeInTheDocument()
+  })
+
+  it('shows the five XP review receipt on a later day', async () => {
+    const user = userEvent.setup()
+    const first = renderExercise()
+    await add(user, ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000'])
+    await user.click(screen.getByRole('button', { name: '检查答案' }))
+    await screen.findByText(/本次获得 15 XP/)
+    first.unmount()
+
+    renderExercise(filterOne, () => day(2))
+    await add(user, ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000'])
+    await user.click(screen.getByRole('button', { name: '检查答案' }))
+
+    expect(await screen.findByText(/本次获得 5 XP/)).toBeInTheDocument()
+  })
+
+  it('restores the editor and shows a date warning when reward settlement rejects a backwards clock', async () => {
+    const user = userEvent.setup()
+    const storage = new SeedStorage(JSON.stringify(createInitialProgress('2026-09-02')))
+    render(<ProgressProvider storage={storage} clock={() => day(1)}><ExercisePage question={filterOne} chapterId="filtering" /></ProgressProvider>)
+    await add(user, ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000'])
+
+    await user.click(screen.getByRole('button', { name: '检查答案' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('请校准日期后重试')
+    expect(screen.getByRole('button', { name: '检查答案' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '添加 SELECT' })).toBeEnabled()
+    expect(document.querySelector('[data-page="exercise"]')).toHaveAttribute('data-phase', 'building')
+    expect(screen.queryByText(/完成！本次获得/)).not.toBeInTheDocument()
   })
 
   it('submits exactly once for one check click and exposes accessible tables and feedback', async () => {
