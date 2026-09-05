@@ -12,7 +12,7 @@
 
 ## 执行边界
 
-执行状态（2026-09-04）：Task 1–2 已实现；规则与迁移定向测试及生产构建通过。Task 3 的事务协调器为下一步。
+执行状态（2026-09-05）：Task 1–6 已实现并验证；真实答题和挑战已消费持久化奖励收据。完整状态条、日历和商店页面仍属于第三批。
 
 - 工作目录固定为 `D:/阿里云hadoop/SQL练习网站/.worktrees/sql-learning-mvp`，沿用 `feature/sql-learning-mvp`。
 - 前置规则内核及 184 项测试已经通过：`src/progress/growth/`。
@@ -259,13 +259,13 @@ git commit -m "feat: show persisted reward receipts after exercises"
 
 **Files:** Update this plan with actual results only.
 
-- [ ] Run `npm test`。Expected: 原有与新增测试全部通过。
-- [ ] Run `npm run coverage`。Expected: 无失败；不可排除新存储、事务和 Provider 文件。
-- [ ] Run `npm run build`。Expected: TypeScript 与 Vite 成功。
-- [ ] Run `git diff --check`，确认无空白错误；`git status --short` 确认没有暂存用户原视觉文件。
-- [ ] 手动用两个 coordinator 共享 MemoryStorage 的测试证明无丢更新；不使用真实浏览器点击代替自动测试。
-- [ ] 将 `docs/superpowers/plans/2026-09-03-sql-v2-delivery.md` 第二批状态改为“已验证”，记录测试总数、覆盖率和构建证据并单独提交。
-- [ ] 明确交接：此时积分已真实入账和保存，但完整状态条、日历、商店入口仍属第三批，不能宣称 V2 UI 完成。
+- [x] `npm test`：22 个测试文件、201 项测试全部通过。
+- [x] `npm run coverage`：201 项测试通过；Statements 93.59%、Branches 88.45%、Functions 96.23%、Lines 96.57%。
+- [x] `npm run build`：TypeScript project build 与 Vite 生产构建成功（52 modules transformed）。
+- [x] `git diff --check`：无空白错误；`git status --short` 只保留用户此前的视觉文件改动。
+- [x] 两个 coordinator 共享 MemoryStorage 的自动测试证明不同题并发完成后 revision=2、XP=30、宝石=10，无丢更新。
+- [x] 第二批交付路线状态更新为“已验证”，并记录测试、覆盖率和构建证据。
+- [x] 交接边界明确：积分已真实入账和保存；完整状态条、日历、商店入口仍属第三批，尚未宣称 V2 UI 全部完成。
 
 ## 自审
 
@@ -277,4 +277,4 @@ git commit -m "feat: show persisted reward receipts after exercises"
 - [x] 类型名在规则、存储、事务、Provider 和页面任务中一致；第二批接口不维护重复 XP/连续真值。
 - [x] 搜索过占位措辞；本计划不存在未分配的技术要求。
 
-当前状态：计划完成并自审，第二批实现尚未开始。用户已在交付路线阶段选择当前对话顺序执行，因此无需再次询问执行方式；下一步直接按 Task 1 开始 TDD。
+当前状态：第二批已于 2026-09-05 完成并通过全量验证。下一步是第三批用户可见成长界面与视觉验收。
