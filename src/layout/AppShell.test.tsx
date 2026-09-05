@@ -20,16 +20,19 @@ describe('AppShell', () => {
     expect(Array.from(mobile.querySelectorAll('a')).map((link) => link.textContent)).toEqual(expected)
     expect(screen.getAllByRole('link', { name: '学习路径' }).every((link) => link.getAttribute('aria-current') === 'page')).toBe(true)
     expect(screen.getByText('SQL搭子')).toBeInTheDocument()
-    expect(screen.getByText('0 XP')).toBeInTheDocument()
+    expect(screen.getAllByLabelText('累计 0 XP')).toHaveLength(2)
+    expect(screen.getAllByRole('link', { name: '0 宝石，前往学习统计' })).toHaveLength(2)
+    expect(document.querySelector('.growth-status--compact')).toBeInTheDocument()
   })
 
   it.each(['exercise', 'challenge'] as const)('keeps learning path current for %s routes', (routeKind) => {
     render(<ProgressProvider><AppShell routeKind={routeKind} ><p>内容</p></AppShell></ProgressProvider>)
     expect(screen.getAllByRole('link', { name: '学习路径' }).every((link) => link.getAttribute('aria-current') === 'page')).toBe(true)
+    expect(document.querySelector('.growth-status--compact')).toBeInTheDocument()
   })
 
   it('shows the session-only warning when persistence is unavailable', () => {
     render(<ProgressProvider storage={unavailableStorage}><AppShell routeKind="learn"><p>内容</p></AppShell></ProgressProvider>)
-    expect(screen.getByRole('status')).toHaveTextContent('进度仅保存在当前会话')
+    expect(screen.getAllByRole('status')[0]).toHaveTextContent('仅本页有效，尚未保存')
   })
 })

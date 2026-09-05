@@ -2,16 +2,20 @@ import { course } from '../course'
 import { completedQuestionCount, isChapterChallengeUnlocked, isUnlockedChapter, nextIncompleteQuestion } from '../course/selectors'
 import { useProgress } from '../progress/ProgressProvider'
 import { formatRoute } from '../app/hash-route'
-import { PressableButton } from '../ui/PressableButton'
 import { ProgressBar } from '../ui/ProgressBar'
+import { TodayLearningCard } from '../ui/TodayLearningCard'
 
 export const LearnPage = () => {
   const { state } = useProgress()
   const next = nextIncompleteQuestion(state)
+  const review = course.chapters.flatMap((chapter) => chapter.questions.map((question) => ({ chapter, question })))
+    .find(({ question }) => state.questions[question.id]?.completed)
+  const dailyTarget = next ?? review ?? { chapter: course.chapters[0], question: course.chapters[0].questions[0] }
+  const dailyHref = formatRoute({ kind: 'exercise', chapterId: dailyTarget.chapter.id, questionId: dailyTarget.question.id })
   return <section className="learning-path page-section" data-page="learn" aria-labelledby="learn-title">
     <p className="page-kicker">QUERY PIPELINE</p><h1 id="learn-title">学习路径</h1>
-    {next ? <PressableButton href={formatRoute({ kind: 'exercise', chapterId: next.chapter.id, questionId: next.question.id })} tone="primary" action="continue-next">继续下一关</PressableButton>
-      : <p role="status">当前已解锁内容全部完成，去挑战关解锁下一章。</p>}
+    <TodayLearningCard state={state} practiceHref={dailyHref} />
+    {!next && <p role="status">当前已解锁内容全部完成；可继续复习，或完成章节挑战解锁新内容。</p>}
     <ol className="learning-path__chapters">
       {course.chapters.map((chapter, index) => {
         const unlocked = isUnlockedChapter(state, chapter.id)

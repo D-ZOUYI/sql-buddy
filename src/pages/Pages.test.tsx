@@ -9,19 +9,19 @@ const seed = (state = createInitialProgress()) => window.localStorage.setItem(PR
 const at = (hash: string) => { window.history.replaceState(null, '', `/${hash}`) }
 
 describe('application pages', () => {
-  it('shows exactly one primary continue action on the learning path', () => {
+  it('shows exactly one primary daily action on the learning path', () => {
     at('#/learn')
     render(<App />)
-    expect(screen.getAllByRole('link', { name: '继续下一关' })).toHaveLength(1)
-    expect(document.querySelectorAll('[data-tone="primary"][data-action="continue-next"]')).toHaveLength(1)
+    expect(screen.getAllByRole('link', { name: '开始今日练习' })).toHaveLength(1)
+    expect(document.querySelectorAll('[data-tone="primary"][data-action="daily-practice"]')).toHaveLength(1)
   })
 
-  it('moves the sole continue action to the next incomplete unlocked question', () => {
+  it('moves the sole continue action to the next incomplete unlocked question', async () => {
     const state = recordSubmission(createInitialProgress(), { questionId: 'filter-1', correct: true, localDate: '2026-09-01' })
     seed(state)
     at('#/learn')
     render(<App />)
-    expect(screen.getByRole('link', { name: '继续下一关' })).toHaveAttribute('href', '#/exercise/filtering/filter-2')
+    expect(await screen.findByRole('link', { name: '开始今日练习' })).toHaveAttribute('href', '#/exercise/filtering/filter-2')
   })
 
   it('does not open locked chapters and explains locked exercise and challenge routes', () => {
@@ -130,7 +130,7 @@ describe('application pages', () => {
     expect(document.querySelector('[data-page="exercise"]')).toHaveAttribute('data-mode', 'challenge')
   })
 
-  it('shows a completed challenge as replayable and unlocks the next chapter', () => {
+  it('shows a completed challenge as replayable and unlocks the next chapter', async () => {
     let state = createInitialProgress()
     for (const questionId of ['filter-1', 'filter-2', 'filter-3']) state = recordSubmission(state, { questionId, correct: true, localDate: '2026-09-01' })
     state = completeChallenge(state, 'filtering', '2026-09-02')
@@ -139,7 +139,7 @@ describe('application pages', () => {
     render(<App />)
 
     expect(screen.getByRole('link', { name: '再次挑战' })).toHaveAttribute('href', '#/challenge/filtering')
-    expect(screen.getByRole('link', { name: '继续下一关' })).toHaveAttribute('href', '#/exercise/grouping/group-1')
+    expect(await screen.findByRole('link', { name: '开始今日练习' })).toHaveAttribute('href', '#/exercise/grouping/group-1')
     expect(screen.getByRole('link', { name: '聚合与分组' })).toBeInTheDocument()
   })
 })
