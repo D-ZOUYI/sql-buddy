@@ -24,6 +24,7 @@ describe('growth UI', () => {
     render(<ProgressProvider storage={new SeedStorage(JSON.stringify(state))} clock={() => new Date('2026-09-01T04:00:00Z')}><GrowthStatus variant="desktop" /></ProgressProvider>)
 
     expect(screen.getByLabelText('累计 15 XP')).toBeInTheDocument()
+    expect(screen.getByText('15 XP')).toBeVisible()
     expect(screen.getByRole('link', { name: '10 宝石，前往学习统计' })).toHaveAttribute('href', '#/stats')
     expect(screen.getByLabelText('连续学习 1 天')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '1 个连续保护，前往冻结兑换' })).toHaveAttribute('href', '#/stats')
