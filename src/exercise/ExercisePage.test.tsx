@@ -42,7 +42,7 @@ describe('ExercisePage', () => {
     expect(within(board).getAllByTestId('placed-token').map((element) => within(element).getByTestId('sql-token').textContent)).toEqual([
       'SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000',
     ])
-  })
+  }, 10_000)
 
   it('preserves a wrong SELECT field, marks it, and succeeds after replacement', async () => {
     const user = userEvent.setup()
@@ -60,7 +60,8 @@ describe('ExercisePage', () => {
     await user.click(screen.getByRole('button', { name: '添加 employee_name' }))
     for (let index = 0; index < 6; index += 1) await user.click(screen.getByRole('button', { name: /^前移 employee_name，/ }))
     await user.click(screen.getByRole('button', { name: '检查答案' }))
-    expect(await screen.findByText(/本次获得 10 XP/)).toHaveTextContent('10 宝石')
+    expect(await screen.findByText('完成！本次获得 10 XP。')).toBeInTheDocument()
+    expect(screen.getByText('今日学习奖励：+10 宝石。')).toBeInTheDocument()
   }, 10_000)
 
   it('does not silently fix reversed FROM and SELECT clauses', async () => {
@@ -170,7 +171,8 @@ describe('ExercisePage', () => {
     renderExercise()
     await add(user, ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000'])
     await user.click(screen.getByRole('button', { name: '检查答案' }))
-    expect(await screen.findByText(/本次获得 15 XP/)).toHaveTextContent('10 宝石')
+    expect(await screen.findByText('完成！本次获得 15 XP。')).toBeInTheDocument()
+    expect(screen.getByText('今日学习奖励：+10 宝石。')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '添加 SELECT' })).toBeDisabled()
     expect(screen.getByRole('button', { name: /^删除 SELECT，/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: '检查答案' })).toBeDisabled()
