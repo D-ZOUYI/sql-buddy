@@ -72,6 +72,14 @@ describe('accessible learning shell', () => {
     expect(globalCss).toContain('@media (prefers-reduced-motion: reduce)')
   })
 
+  it('keeps app icons and their layout hooks within compact visual bounds', () => {
+    expect(globalCss).toContain('.app-icon { width: 1.25rem; height: 1.25rem; flex: 0 0 auto; }')
+    expect(globalCss).toContain('.app-shell__desktop-nav a, .app-shell__mobile-nav a { display: flex; align-items: center; gap: .65rem;')
+    expect(globalCss).toContain('.app-shell__desktop-nav a .app-icon, .app-shell__mobile-nav a .app-icon { width: 1.35rem; height: 1.35rem; }')
+    expect(globalCss).toContain('.heading-with-icon { display: flex; align-items: center; gap: .5rem; }')
+    expect(globalCss).toContain('.activity-calendar__mark .app-icon { width: 1.15rem; height: 1.15rem; }')
+  })
+
   it('keeps decorative and meaningful database buddies distinct for assistive technology', () => {
     const { rerender } = render(<DatabaseBuddy />)
     expect(document.querySelector('[data-component="database-buddy"]')).toHaveAttribute('aria-hidden', 'true')
