@@ -21,10 +21,16 @@ describe('RewardCelebration', () => {
     expect(container.querySelector('[data-reward-celebration]')).toBeInTheDocument()
     expect(container.querySelector('[data-growth-kind="xp"]')).toHaveAttribute('data-growth-motion', 'reward')
     expect(container.querySelector('[data-growth-kind="gems"]')).toHaveAttribute('data-growth-motion', 'reward')
+    expect(container.querySelector('.reward-pop--xp')).toHaveClass('reward-pop')
+    expect(container.querySelector('.reward-pop--gems')).toHaveClass('reward-pop')
+    expect(container.querySelector('.reward-pop--streak')).not.toBeInTheDocument()
     expect(container).toHaveTextContent('+15 XP')
     expect(container).toHaveTextContent('+10 宝石')
     expect(container).not.toHaveTextContent('连续 1 天')
-    expect(container.querySelectorAll('[data-reward-spark]')).toHaveLength(3)
+    expect(container.querySelectorAll('.reward-spark')).toHaveLength(3)
+    expect(container.querySelector('.reward-spark--one')).toHaveClass('reward-spark')
+    expect(container.querySelector('.reward-spark--two')).toHaveClass('reward-spark')
+    expect(container.querySelector('.reward-spark--three')).toHaveClass('reward-spark')
   })
 
   it('animates the streak buddy for a milestone and aggregates milestone gems', () => {
@@ -32,6 +38,7 @@ describe('RewardCelebration', () => {
 
     expect(container.querySelector('[data-growth-kind="streak"]')).toHaveAttribute('data-growth-motion', 'milestone')
     expect(container.querySelector('[data-growth-kind="xp"]')).toHaveAttribute('data-growth-motion', 'reward')
+    expect(container.querySelector('.reward-pop--streak')).toHaveClass('reward-pop')
     expect(container).toHaveTextContent('+15 XP')
     expect(container).toHaveTextContent('+30 宝石')
     expect(container).toHaveTextContent('连续 7 天')
