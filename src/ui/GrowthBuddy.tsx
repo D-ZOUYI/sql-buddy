@@ -20,9 +20,10 @@ const BUDDY_CONFIG: Record<GrowthBuddyKind, { readonly src: string; readonly fal
 }
 
 export const GrowthBuddy = ({ kind, motion = 'idle', label, className }: GrowthBuddyProps) => {
-  const [imageFailed, setImageFailed] = useState(false)
+  const [failedSource, setFailedSource] = useState<string | null>(null)
   const config = BUDDY_CONFIG[kind]
-  const classes = ['growth-buddy', className].filter(Boolean).join(' ')
+  const imageFailed = failedSource === config.src
+  const classes = ['growth-buddy', imageFailed ? 'growth-buddy--fallback' : undefined, className].filter(Boolean).join(' ')
   const isLabeled = label !== undefined
 
   return (
@@ -30,6 +31,7 @@ export const GrowthBuddy = ({ kind, motion = 'idle', label, className }: GrowthB
       className={classes}
       data-growth-kind={kind}
       data-growth-motion={motion}
+      data-growth-fallback={imageFailed ? kind : undefined}
       role={isLabeled ? 'img' : undefined}
       aria-label={isLabeled ? label : undefined}
       aria-hidden={isLabeled ? undefined : true}
@@ -45,7 +47,7 @@ export const GrowthBuddy = ({ kind, motion = 'idle', label, className }: GrowthB
           width={160}
           height={160}
           loading={kind === 'xp' ? 'eager' : 'lazy'}
-          onError={() => setImageFailed(true)}
+          onError={() => setFailedSource(config.src)}
         />
       )}
     </span>

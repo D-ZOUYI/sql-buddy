@@ -36,9 +36,25 @@ describe('GrowthBuddy', () => {
     expect(image).not.toBeNull()
     fireEvent.error(image as HTMLImageElement)
 
-    expect(container.querySelector(`[data-growth-fallback="${kind}"]`)).toBeInTheDocument()
+    const fallbackWrapper = container.querySelector(`[data-growth-fallback="${kind}"]`)
+    expect(fallbackWrapper).toBeInTheDocument()
+    expect(fallbackWrapper).toHaveClass('growth-buddy--fallback')
     expect(container.querySelector(`[data-icon="${fallback}"]`)).toBeInTheDocument()
     expect(container.querySelector('img')).not.toBeInTheDocument()
+  })
+
+  it('attempts the new image after a failed buddy changes kind', () => {
+    const { container, rerender } = render(<GrowthBuddy kind="xp" />)
+    const firstImage = container.querySelector('img')
+
+    expect(firstImage).not.toBeNull()
+    fireEvent.error(firstImage as HTMLImageElement)
+    expect(container.querySelector('[data-growth-fallback="xp"]')).toBeInTheDocument()
+
+    rerender(<GrowthBuddy kind="gems" />)
+
+    expect(container.querySelector('img')).toHaveAttribute('src', '/images/growth/gem-buddy.png')
+    expect(container.querySelector('[data-growth-fallback="gems"]')).not.toBeInTheDocument()
   })
 
   it('exposes a meaningful label without hiding the buddy from assistive technology', () => {
