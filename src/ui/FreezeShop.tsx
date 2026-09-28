@@ -43,7 +43,7 @@ export const FreezeShop = () => {
   }
 
   return <section className="freeze-shop" aria-labelledby="freeze-shop-title">
-    <div className="freeze-shop__icon" aria-hidden="true"><GrowthBuddy key={purchaseCelebration} kind="freeze" motion={purchaseCelebration > 0 ? 'shield' : 'idle'} /></div>
+    <div className="freeze-shop__icon"><GrowthBuddy key={purchaseCelebration} kind="freeze" motion={purchaseCelebration > 0 ? 'shield' : 'idle'} label="连续保护搭子" /></div>
     <div className="freeze-shop__copy">
       <p className="freeze-shop__eyebrow">STREAK_INSURANCE</p>
       <h2 id="freeze-shop-title">连续保护</h2>

@@ -71,6 +71,8 @@ describe('growth statistics page', () => {
     renderStats(fiveDayState())
 
     const shop = screen.getByRole('region', { name: '连续保护' })
+    expect(screen.getByRole('img', { name: '连续保护搭子' })).toBeInTheDocument()
+    expect(shop.querySelector('.freeze-shop__icon')).not.toHaveAttribute('aria-hidden', 'true')
     expect(shop.querySelector('[data-growth-kind="freeze"]')).toHaveAttribute('data-growth-motion', 'idle')
 
     expect(screen.getByTestId('stats-gems')).toHaveTextContent('50')
@@ -84,13 +86,18 @@ describe('growth statistics page', () => {
     expect(shop.querySelector('[data-growth-kind="freeze"]')).toHaveAttribute('data-growth-motion', 'shield')
   })
 
-  it('explains why a freeze cannot yet be purchased', () => {
+  it('explains why a freeze cannot yet be purchased without advancing the celebration', async () => {
+    const user = userEvent.setup()
     renderStats(createInitialProgress('2026-09-05'))
 
     const shop = screen.getByRole('region', { name: '连续保护' })
+    const initialBuddy = shop.querySelector('[data-growth-kind="freeze"]')
     expect(screen.getByText('还差 50 宝石')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '宝石不足，无法兑换' })).toBeDisabled()
-    expect(shop.querySelector('[data-growth-kind="freeze"]')).toHaveAttribute('data-growth-motion', 'idle')
+    const button = screen.getByRole('button', { name: '宝石不足，无法兑换' })
+    expect(button).toBeDisabled()
+    await user.click(button)
+    expect(shop.querySelector('[data-growth-kind="freeze"]')).toBe(initialBuddy)
+    expect(initialBuddy).toHaveAttribute('data-growth-motion', 'idle')
   })
 
   it('states every local reward that reset will clear', async () => {
