@@ -6,6 +6,14 @@ test('desktop learner can inspect daily growth, calendar and streak protection',
   await page.goto('/#/learn')
 
   await expect(page.getByRole('region', { name: '成长状态' }).filter({ visible: true })).toBeVisible()
+  for (const metric of await page.locator('.growth-status--desktop .growth-metric').all()) {
+    const buddy = await metric.locator('.growth-buddy').boundingBox()
+    const value = await metric.locator('.growth-metric__value').boundingBox()
+    expect(buddy).not.toBeNull()
+    expect(value).not.toBeNull()
+    if (!buddy || !value) continue
+    expect(buddy.y + buddy.height).toBeLessThanOrEqual(value.y)
+  }
   await expect(page.getByRole('region', { name: '今天还差一次正确完成' })).toBeVisible()
   await page.getByRole('link', { name: '学习统计' }).first().click()
 

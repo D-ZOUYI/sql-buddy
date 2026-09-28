@@ -6,6 +6,14 @@ test('mobile growth surfaces fit without hiding status or actions', async ({ pag
   await page.goto('/#/stats')
 
   await expect(page.locator('.growth-status--compact')).toBeVisible()
+  for (const metric of await page.locator('.growth-status--compact .growth-metric').all()) {
+    const buddy = await metric.locator('.growth-buddy').boundingBox()
+    const value = await metric.locator('.growth-metric__value').boundingBox()
+    expect(buddy).not.toBeNull()
+    expect(value).not.toBeNull()
+    if (!buddy || !value) continue
+    expect(buddy.y + buddy.height).toBeLessThanOrEqual(value.y)
+  }
   await expect(page.getByRole('region', { name: '本月学习记录' })).toBeVisible()
   await expect(page.getByRole('region', { name: '连续保护' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)

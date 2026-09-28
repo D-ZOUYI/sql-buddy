@@ -85,21 +85,19 @@ code { overflow-wrap: anywhere; }
 .growth-status--compact { display: none; margin-bottom: var(--space-3); }
 .growth-status__label { margin: 0; color: var(--muted); font: 700 .72rem/1.4 var(--font-mono); letter-spacing: .09em; }
 .growth-status__metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
-.growth-metric { position: relative; display: flex; align-items: flex-start; justify-content: space-between; gap: .4rem; min-width: 0; min-height: 6rem; padding: .55rem .6rem; overflow: hidden; border: 1px solid var(--line); border-radius: .7rem; color: var(--body); background: var(--surface-muted); font-family: var(--font-mono); text-decoration: none; }
-.growth-metric > .growth-buddy { right: .25rem; bottom: .2rem; }
-.growth-metric__copy { position: relative; z-index: 1; display: grid; align-content: center; justify-items: end; gap: .15rem; min-width: 0; margin-left: auto; padding: .1rem 0; text-align: right; }
-.growth-metric__copy > span { font-size: .78rem; font-weight: 800; }
-.growth-metric__copy strong { color: var(--ink); font-size: 1.05rem; }
-.growth-metric > span { font-size: .78rem; font-weight: 800; }
-.growth-metric strong { color: var(--ink); font-size: 1.05rem; }
+.growth-metric { position: relative; display: grid; grid-template-rows: auto minmax(3.35rem, 1fr) auto; justify-items: center; gap: .2rem; min-width: 0; min-height: 7.25rem; padding: .55rem; overflow: hidden; border: 1px solid var(--line); border-radius: .7rem; color: var(--body); background: var(--surface-muted); font-family: var(--font-mono); text-align: center; text-decoration: none; }
+.growth-metric__label { position: relative; z-index: 1; font-size: .76rem; font-weight: 800; }
+.growth-metric__buddy { display: grid; min-width: 0; min-height: 0; place-items: center; }
+.growth-metric__buddy .growth-buddy { position: relative; right: auto; bottom: auto; width: 3.65rem; height: 3.65rem; }
+.growth-metric__value { position: relative; z-index: 1; display: block; min-width: 3.25rem; max-width: 100%; padding: .18rem .45rem; overflow: hidden; border: 1px solid rgb(255 255 255 / 68%); border-radius: 999px; color: var(--ink); background: rgb(255 255 255 / 72%); font-size: .96rem; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
 .growth-metric--xp { border-color: var(--brand-edge); background: var(--brand-soft); }
-.growth-metric--xp > span { color: var(--brand-dark); }
+.growth-metric--xp .growth-metric__label { color: var(--brand-dark); }
 .growth-metric--gems { border-color: #c9b6f5; background: var(--gem-soft); }
-.growth-metric--gems > span { color: var(--gem); }
+.growth-metric--gems .growth-metric__label { color: var(--gem); }
 .growth-metric--streak { border-color: var(--warning-edge); background: var(--streak-soft); }
-.growth-metric--streak > span { color: var(--streak); }
+.growth-metric--streak .growth-metric__label { color: var(--streak); }
 .growth-metric--freeze { border-color: var(--mint-edge); background: var(--mint); }
-.growth-metric--freeze > span { color: var(--mint-dark); }
+.growth-metric--freeze .growth-metric__label { color: var(--mint-dark); }
 .growth-status__warning, .growth-status__clock { margin: 0; font-size: .78rem; font-weight: 700; line-height: 1.45; }
 .growth-status__warning { color: var(--warning-text); }
 .growth-status__clock { color: var(--danger); }
@@ -298,9 +296,8 @@ code { overflow-wrap: anywhere; }
   .freeze-shop__button { grid-column: 1 / -1; width: 100%; min-width: 0; }
   .growth-status--compact .growth-status__label { display: none; }
   .growth-status--compact .growth-status__metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .growth-metric { min-height: 5rem; padding: .45rem .5rem; }
-  .growth-metric > .growth-buddy { width: 4rem; height: 4rem; }
-  .growth-metric__copy { max-width: 65%; }
+  .growth-metric { min-height: 6.75rem; padding: .45rem; }
+  .growth-metric__buddy .growth-buddy { width: 3.25rem; height: 3.25rem; }
   .reward-celebration { gap: .45rem; min-height: 5.7rem; padding: .45rem .5rem .6rem; }
   .reward-pop { min-width: 3.8rem; font-size: .7rem; }
   .reward-pop .growth-buddy, .reward-pop--xp .growth-buddy, .reward-pop--gems .growth-buddy, .reward-pop--streak .growth-buddy { width: 3.35rem; height: 3.35rem; }
