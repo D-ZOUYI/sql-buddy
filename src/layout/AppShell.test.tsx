@@ -18,6 +18,10 @@ describe('AppShell', () => {
     const expected = ['学习路径', '自由练习', '错题本', '学习统计']
     expect(Array.from(desktop.querySelectorAll('a')).map((link) => link.textContent)).toEqual(expected)
     expect(Array.from(mobile.querySelectorAll('a')).map((link) => link.textContent)).toEqual(expected)
+    expect(desktop.querySelectorAll('[data-icon]')).toHaveLength(4)
+    expect(mobile.querySelectorAll('[data-icon]')).toHaveLength(4)
+    expect(desktop.querySelector('a[href="#/stats"] [data-icon="stats"]')).toBeInTheDocument()
+    expect(mobile.querySelector('a[href="#/stats"] [data-icon="stats"]')).toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: '学习路径' }).every((link) => link.getAttribute('aria-current') === 'page')).toBe(true)
     expect(screen.getByText('SQL搭子')).toBeInTheDocument()
     expect(screen.getAllByLabelText('累计 0 XP')).toHaveLength(2)

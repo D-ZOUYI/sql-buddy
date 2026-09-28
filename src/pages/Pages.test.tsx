@@ -1,9 +1,11 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { App } from '../app/App'
 import { recordSubmission, createInitialProgress, completeChallenge } from '../progress/rules'
 import { PROGRESS_STORAGE_KEY } from '../progress/storage'
+import type { ProgressState } from '../progress/types'
+import { ActivityCalendar } from '../ui/ActivityCalendar'
 
 const seed = (state = createInitialProgress()) => window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(state))
 const at = (hash: string) => { window.history.replaceState(null, '', `/${hash}`) }
@@ -13,7 +15,10 @@ describe('application pages', () => {
     at('#/learn')
     render(<App />)
     expect(screen.getAllByRole('link', { name: '开始今日练习' })).toHaveLength(1)
+    const dailyAction = document.querySelector('[data-tone="primary"][data-action="daily-practice"]')
     expect(document.querySelectorAll('[data-tone="primary"][data-action="daily-practice"]')).toHaveLength(1)
+    expect(dailyAction?.querySelector('[data-icon="practice"]')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '今天还差一次正确完成' }).querySelector('[data-icon="calendar"]')).toBeInTheDocument()
   })
 
   it('moves the sole continue action to the next incomplete unlocked question', async () => {
@@ -29,6 +34,9 @@ describe('application pages', () => {
     render(<App />)
     expect(screen.queryByRole('link', { name: /聚合/ })).not.toBeInTheDocument()
     expect(screen.getAllByText(/尚未解锁/)).not.toHaveLength(0)
+    const lockedHeading = screen.getByRole('heading', { name: '聚合与分组' })
+    expect(lockedHeading).toHaveClass('heading-with-icon')
+    expect(lockedHeading.querySelector('[data-icon="lock"]')).toBeInTheDocument()
 
     act(() => {
       at('#/exercise/grouping/group-1')
@@ -56,6 +64,8 @@ describe('application pages', () => {
     at('#/mistakes')
     render(<App />)
     expect(screen.getByText('还没有待复习的错题')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '待复习' }).querySelector('[data-icon="mistakes"]')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '已掌握' }).querySelector('[data-icon="complete"]')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '去学习路径' })).toHaveAttribute('href', '#/learn')
   })
 
@@ -70,6 +80,8 @@ describe('application pages', () => {
     const mastered = screen.getByRole('region', { name: '已掌握' })
     expect(pending).toHaveTextContent('找出高薪员工')
     expect(mastered).toHaveTextContent('按最新顺序查看已付款订单')
+    expect(screen.getByRole('link', { name: '找出高薪员工' }).querySelector('[data-icon="review"]')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '按最新顺序查看已付款订单' }).querySelector('[data-icon="review"]')).toBeInTheDocument()
   })
 
   it('explains a pending mistake in a locked chapter without exposing an exercise link', () => {
@@ -139,7 +151,29 @@ describe('application pages', () => {
     render(<App />)
 
     expect(screen.getByRole('link', { name: '再次挑战' })).toHaveAttribute('href', '#/challenge/filtering')
+    expect(screen.getByRole('link', { name: '再次挑战' }).querySelector('[data-icon="challenge"]')).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: '开始今日练习' })).toHaveAttribute('href', '#/exercise/grouping/group-1')
     expect(screen.getByRole('link', { name: '聚合与分组' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '找出高薪员工' }).querySelector('[data-icon="complete"]')).toBeInTheDocument()
+  })
+
+  it('uses semantic icons for calendar status cells and month navigation', () => {
+    const state: ProgressState = {
+      ...createInitialProgress('2026-09-05'),
+      activatedOn: '2026-09-01',
+      settledThrough: '2026-09-04',
+      activity: {
+        '2026-09-01': { kind: 'learned', source: 'v2' },
+        '2026-09-02': { kind: 'frozen', source: 'v2' },
+      },
+    }
+    render(<ActivityCalendar state={state} />)
+
+    const calendar = screen.getByRole('region', { name: '本月学习记录' })
+    expect(screen.getByRole('button', { name: '上个月' }).querySelector('[data-icon="arrow-left"]')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '下个月' }).querySelector('[data-icon="arrow-right"]')).toBeInTheDocument()
+    expect(within(calendar).getByRole('gridcell', { name: '2026-09-01，已学习' }).querySelector('[data-icon="complete"]')).toBeInTheDocument()
+    expect(within(calendar).getByRole('gridcell', { name: '2026-09-02，连续保护' }).querySelector('[data-icon="shield"]')).toBeInTheDocument()
+    expect(within(calendar).getByRole('gridcell', { name: '2026-09-05，今天待学习' }).querySelector('[data-icon="calendar"]')).toBeInTheDocument()
   })
 })

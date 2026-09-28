@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { buildCalendarMonth, monthId, shiftMonth, type CalendarDayStatus } from '../progress/calendar'
 import type { ProgressState } from '../progress/types'
+import { AppIcon } from './AppIcon'
+import type { AppIconName } from './AppIcon'
 
 const weekdays = ['一', '二', '三', '四', '五', '六', '日']
 
@@ -14,14 +16,15 @@ const statusLabels: Record<CalendarDayStatus, string> = {
   unknown: '未记录',
 }
 
-const statusMarks: Record<CalendarDayStatus, string> = {
-  learned: '✓',
-  frozen: '◇',
+const statusMarks: Partial<Record<CalendarDayStatus, string>> = {
   missed: '·',
-  'today-learned': '✓',
-  'today-pending': '○',
-  future: '',
-  unknown: '',
+}
+
+const statusIcons: Partial<Record<CalendarDayStatus, AppIconName>> = {
+  learned: 'complete',
+  frozen: 'shield',
+  'today-learned': 'complete',
+  'today-pending': 'calendar',
 }
 
 export const ActivityCalendar = ({ state }: { readonly state: ProgressState }) => {
@@ -36,27 +39,30 @@ export const ActivityCalendar = ({ state }: { readonly state: ProgressState }) =
         <h2 id="activity-calendar-title">本月学习记录</h2>
       </div>
       <div className="activity-calendar__month-nav">
-        <button type="button" aria-label="上个月" disabled={!month.canPrevious} onClick={() => setSelectedMonth(shiftMonth(month.id, -1))}>‹</button>
+        <button type="button" aria-label="上个月" disabled={!month.canPrevious} onClick={() => setSelectedMonth(shiftMonth(month.id, -1))}><AppIcon name="arrow-left" /></button>
         <h3 aria-live="polite">{month.label}</h3>
-        <button type="button" aria-label="下个月" disabled={!month.canNext} onClick={() => setSelectedMonth(shiftMonth(month.id, 1))}>›</button>
+        <button type="button" aria-label="下个月" disabled={!month.canNext} onClick={() => setSelectedMonth(shiftMonth(month.id, 1))}><AppIcon name="arrow-right" /></button>
       </div>
     </div>
 
     <div className="activity-calendar__grid" role="grid" aria-label={`${month.label}学习日历`}>
       {weekdays.map((weekday) => <span key={weekday} className="activity-calendar__weekday" role="columnheader">{weekday}</span>)}
-      {month.cells.map((cell) => <div
-        key={cell.date}
-        className="activity-calendar__cell"
-        data-calendar-status={cell.status}
-        data-in-month={cell.inMonth}
-        data-testid="calendar-cell"
-        role="gridcell"
-        aria-label={cell.inMonth ? `${cell.date}，${statusLabels[cell.status]}` : undefined}
-        aria-hidden={!cell.inMonth || undefined}
-      >
-        <span className="activity-calendar__day">{cell.day}</span>
-        <span className="activity-calendar__mark" aria-hidden="true">{statusMarks[cell.status]}</span>
-      </div>)}
+      {month.cells.map((cell) => {
+        const icon = statusIcons[cell.status]
+        return <div
+          key={cell.date}
+          className="activity-calendar__cell"
+          data-calendar-status={cell.status}
+          data-in-month={cell.inMonth}
+          data-testid="calendar-cell"
+          role="gridcell"
+          aria-label={cell.inMonth ? `${cell.date}，${statusLabels[cell.status]}` : undefined}
+          aria-hidden={!cell.inMonth || undefined}
+        >
+          <span className="activity-calendar__day">{cell.day}</span>
+          <span className="activity-calendar__mark" aria-hidden="true">{icon ? <AppIcon name={icon} /> : statusMarks[cell.status] ?? ''}</span>
+        </div>
+      })}
     </div>
 
     <ul className="activity-calendar__legend" aria-label="日历图例">

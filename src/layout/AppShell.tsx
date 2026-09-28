@@ -1,15 +1,17 @@
 import type { ReactNode } from 'react'
 import { formatRoute, type AppRoute } from '../app/hash-route'
 import { DatabaseBuddy } from '../ui/DatabaseBuddy'
+import { AppIcon } from '../ui/AppIcon'
+import type { AppIconName } from '../ui/AppIcon'
 import { GrowthStatus } from '../ui/GrowthStatus'
 
-const destinations: ReadonlyArray<{ readonly kind: Extract<AppRoute['kind'], 'learn' | 'practice' | 'mistakes' | 'stats'>; readonly label: string }> = [
-  { kind: 'learn', label: '学习路径' }, { kind: 'practice', label: '自由练习' }, { kind: 'mistakes', label: '错题本' }, { kind: 'stats', label: '学习统计' },
+const destinations: ReadonlyArray<{ readonly kind: Extract<AppRoute['kind'], 'learn' | 'practice' | 'mistakes' | 'stats'>; readonly icon: AppIconName; readonly label: string }> = [
+  { kind: 'learn', icon: 'learn', label: '学习路径' }, { kind: 'practice', icon: 'practice', label: '自由练习' }, { kind: 'mistakes', icon: 'mistakes', label: '错题本' }, { kind: 'stats', icon: 'stats', label: '学习统计' },
 ]
 
 const Navigation = ({ name, routeKind, className }: { readonly name: string; readonly routeKind: AppRoute['kind']; readonly className: string }) => (
   <nav aria-label={name} className={className} data-navigation={className}>
-    {destinations.map((destination) => <a key={destination.kind} href={formatRoute({ kind: destination.kind })} aria-current={(destination.kind === 'learn' && (routeKind === 'learn' || routeKind === 'exercise' || routeKind === 'challenge')) || routeKind === destination.kind ? 'page' : undefined}>{destination.label}</a>)}
+    {destinations.map((destination) => <a key={destination.kind} href={formatRoute({ kind: destination.kind })} aria-current={(destination.kind === 'learn' && (routeKind === 'learn' || routeKind === 'exercise' || routeKind === 'challenge')) || routeKind === destination.kind ? 'page' : undefined}><AppIcon name={destination.icon} /><span>{destination.label}</span></a>)}
   </nav>
 )
 
