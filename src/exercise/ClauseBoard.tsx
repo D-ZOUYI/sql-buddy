@@ -3,6 +3,7 @@ import { groupForDisplay } from '../composer/composer'
 import type { SemanticSlotState, SqlAnswer, TokenPlacement } from '../composer/types'
 import type { ClauseKind } from '../course'
 import type { ValidationResult } from '../validation/validate-answer'
+import { AppIcon } from '../ui/AppIcon'
 import { SqlToken } from '../ui/SqlToken'
 
 const labels: Record<ClauseKind | 'ungrouped', string> = {
@@ -36,8 +37,8 @@ export const ClauseBoard = ({ answer, disabled = false, feedback, selectedSlot, 
     <h2>查询管线</h2>
     {groupForDisplay(answer).map((group, groupIndex) => {
       const status = statusFor(groupIndex, feedback)
-      return <section className="clause-board__group" key={`${group.kind}-${groupIndex}`} data-clause={group.kind} data-clause-status={status ?? 'building'}>
-        <h3>{labels[group.kind]} 子句</h3>{status && <p><span aria-hidden="true">{status === 'correct' ? '✓' : '!'}</span> 状态：{statusLabels[status]}</p>}
+      return <section className="clause-board__group" key={`${group.kind}-${groupIndex}`} data-clause={group.kind} data-clause-status={status ?? 'building'} data-error-motion={status !== undefined && status !== 'correct' ? 'clause' : undefined}>
+        <h3>{labels[group.kind]} 子句</h3>{status && <p><AppIcon name={status === 'correct' ? 'check' : 'error'} />{' '}状态：{statusLabels[status]}</p>}
         {group.placements.map((placement) => {
           const position = answer.placements.findIndex((candidate) => candidate.id === placement.id)
           const placementContext = `${labels[group.kind]} 子句，第 ${position + 1} 个`
@@ -48,9 +49,9 @@ export const ClauseBoard = ({ answer, disabled = false, feedback, selectedSlot, 
             {slotsFor(placement).map((slot) => <button key={slot.slot.id} type="button" aria-label={`${placement.token.label}，${placementContext}，槽位 ${slot.slot.id}${slot.value ? `，已填入 ${slot.value.label}` : '，未填充'}`} disabled={disabled} aria-pressed={selectedSlot?.placementId === placement.id && selectedSlot.slotId === slot.slot.id} onClick={() => onSelectSlot(slot)}>
               {slot.value?.label ?? `${slot.slot.id}（选择）`}
             </button>)}
-            <div className="clause-board__controls"><button type="button" aria-label={`前移 ${placement.token.label}，${placementContext}`} disabled={disabled || position === 0} onClick={() => onMove(placement.id, -1)}><span aria-hidden="true">←</span><span className="visually-hidden">前移 {placement.token.label}</span></button>
-            <button type="button" aria-label={`后移 ${placement.token.label}，${placementContext}`} disabled={disabled || position === answer.placements.length - 1} onClick={() => onMove(placement.id, 1)}><span aria-hidden="true">→</span><span className="visually-hidden">后移 {placement.token.label}</span></button>
-            <button type="button" aria-label={`删除 ${placement.token.label}，${placementContext}`} disabled={disabled} onClick={() => onRemove(placement.id)}><span aria-hidden="true">×</span><span className="visually-hidden">删除 {placement.token.label}</span></button></div>
+            <div className="clause-board__controls"><button type="button" aria-label={`前移 ${placement.token.label}，${placementContext}`} disabled={disabled || position === 0} onClick={() => onMove(placement.id, -1)}><AppIcon name="arrow-left" /><span className="visually-hidden">前移 {placement.token.label}</span></button>
+            <button type="button" aria-label={`后移 ${placement.token.label}，${placementContext}`} disabled={disabled || position === answer.placements.length - 1} onClick={() => onMove(placement.id, 1)}><AppIcon name="arrow-right" /><span className="visually-hidden">后移 {placement.token.label}</span></button>
+            <button type="button" aria-label={`删除 ${placement.token.label}，${placementContext}`} disabled={disabled} onClick={() => onRemove(placement.id)}><AppIcon name="remove" /><span className="visually-hidden">删除 {placement.token.label}</span></button></div>
           </div>
         })}
       </section>

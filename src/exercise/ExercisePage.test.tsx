@@ -52,6 +52,8 @@ describe('ExercisePage', () => {
 
     const selectGroup = screen.getByRole('heading', { name: 'SELECT 子句' }).parentElement!
     expect(selectGroup).toHaveAttribute('data-clause-status', 'token')
+    expect(selectGroup).toHaveAttribute('data-error-motion', 'clause')
+    expect(selectGroup.querySelector('[data-icon="error"]')).toBeInTheDocument()
     expect(selectGroup).toHaveTextContent('状态：令牌不匹配')
     expect(screen.getByText(/SELECT 子句的内容或必填项不正确/)).toBeInTheDocument()
     expect(screen.getAllByTestId('placed-token')[0]).toHaveTextContent('SELECT')
@@ -173,6 +175,7 @@ describe('ExercisePage', () => {
     await user.click(screen.getByRole('button', { name: '检查答案' }))
     expect(await screen.findByText('完成！本次获得 15 XP。')).toBeInTheDocument()
     expect(screen.getByText('今日学习奖励：+10 宝石。')).toBeInTheDocument()
+    expect(screen.getAllByTestId('reward-celebration')).toHaveLength(1)
     expect(screen.getByRole('button', { name: '添加 SELECT' })).toBeDisabled()
     expect(screen.getByRole('button', { name: /^删除 SELECT，/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: '检查答案' })).toBeDisabled()
@@ -192,6 +195,7 @@ describe('ExercisePage', () => {
     await add(user, ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000'])
     await user.click(screen.getByRole('button', { name: '检查答案' }))
     expect(await screen.findByText(/今日奖励已获得/)).toBeInTheDocument()
+    expect(screen.queryByTestId('reward-celebration')).not.toBeInTheDocument()
   })
 
   it('shows the five XP review receipt on a later day', async () => {
