@@ -81,6 +81,13 @@ describe('accessible learning shell', () => {
     expect(globalCss).toContain('animation-duration: .01ms !important')
   })
 
+  it('keeps the approved motion timing and reduced-motion contracts', () => {
+    expect(globalCss).toContain('[data-growth-motion="idle"] { animation: buddy-idle 4.8s var(--ease-standard) infinite; }')
+    expect(globalCss).toContain('[data-growth-motion="shield"] { animation: buddy-shield var(--motion-milestone) var(--ease-standard) both; }')
+    expect(globalCss).toContain('filter: drop-shadow(')
+    expect(globalCss).toMatch(/\*, \*::before, \*::after \{\s*scroll-behavior: auto !important;\s*animation-duration: \.01ms !important;\s*animation-iteration-count: 1(?: !important)?;\s*transition-duration: \.01ms !important;/)
+  })
+
   it('keeps app icons and their layout hooks within compact visual bounds', () => {
     expect(globalCss).toContain('.app-icon { width: 1.25rem; height: 1.25rem; flex: 0 0 auto; }')
     expect(globalCss).toContain('.app-shell__desktop-nav a, .app-shell__mobile-nav a { display: flex; align-items: center; gap: .65rem;')

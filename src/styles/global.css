@@ -71,10 +71,10 @@ code { overflow-wrap: anywhere; }
 .growth-buddy--fallback .app-icon { width: 2rem; height: 2rem; }
 
 /* Restrained growth motion keeps the query metrics lively without shifting layout. */
-[data-growth-motion="idle"] { animation: buddy-idle 4.8s infinite; }
+[data-growth-motion="idle"] { animation: buddy-idle 4.8s var(--ease-standard) infinite; }
 [data-growth-motion="reward"] { animation: buddy-reward var(--motion-reward) var(--ease-out-back) both; }
 [data-growth-motion="milestone"] { animation: buddy-milestone var(--motion-milestone) var(--ease-out-back) both; }
-[data-growth-motion="shield"] { animation: buddy-shield var(--motion-medium) var(--ease-out-back) both; }
+[data-growth-motion="shield"] { animation: buddy-shield var(--motion-milestone) var(--ease-standard) both; }
 [data-growth-motion="none"] { animation: none; }
 .growth-status__metrics > :nth-child(2) [data-growth-motion="idle"], .stats-grid > :nth-child(2) [data-growth-motion="idle"] { animation-delay: -1.2s; }
 .growth-status__metrics > :nth-child(3) [data-growth-motion="idle"], .stats-grid > :nth-child(3) [data-growth-motion="idle"] { animation-delay: -2.4s; }
@@ -333,9 +333,9 @@ code { overflow-wrap: anywhere; }
   100% { opacity: 1; transform: translateY(0) rotate(0) scale(1); filter: saturate(1); }
 }
 @keyframes buddy-shield {
-  0%, 100% { transform: translateY(0) scale(1); }
-  35% { transform: translateY(-.24rem) scale(1.06); }
-  70% { transform: translateY(.05rem) scale(.98); }
+  0%, 100% { opacity: 1; transform: translateY(0) scale(1); filter: drop-shadow(0 0 0 transparent); }
+  35% { opacity: .94; transform: translateY(-.24rem) scale(1.06); filter: drop-shadow(0 0 .45rem var(--mint-edge)); }
+  70% { opacity: 1; transform: translateY(.05rem) scale(.98); filter: drop-shadow(0 0 .2rem var(--mint)); }
 }
 @keyframes reward-spark {
   0% { opacity: 0; transform: translate(0, .35rem) scale(.35); filter: blur(.05rem); }
@@ -348,8 +348,7 @@ code { overflow-wrap: anywhere; }
   60% { transform: translateX(.16rem); }
 }
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 @media (prefers-contrast: more) {
   .learning-path__chapter, .practice-skill, .mistakes-page > section, .stats-page > section, .token-bank, .question-panel { border-color: var(--ink); }
