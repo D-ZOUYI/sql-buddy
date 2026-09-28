@@ -16,13 +16,10 @@ const statusLabels: Record<CalendarDayStatus, string> = {
   unknown: '未记录',
 }
 
-const statusMarks: Partial<Record<CalendarDayStatus, string>> = {
-  missed: '·',
-}
-
 const statusIcons: Partial<Record<CalendarDayStatus, AppIconName>> = {
   learned: 'complete',
   frozen: 'shield',
+  missed: 'error',
   'today-learned': 'complete',
   'today-pending': 'calendar',
 }
@@ -60,7 +57,7 @@ export const ActivityCalendar = ({ state }: { readonly state: ProgressState }) =
           aria-hidden={!cell.inMonth || undefined}
         >
           <span className="activity-calendar__day">{cell.day}</span>
-          <span className="activity-calendar__mark" aria-hidden="true">{icon ? <AppIcon name={icon} /> : statusMarks[cell.status] ?? ''}</span>
+          <span className="activity-calendar__mark" aria-hidden="true">{icon ? <AppIcon name={icon} /> : null}</span>
         </div>
       })}
     </div>
