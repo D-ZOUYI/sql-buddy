@@ -39,6 +39,9 @@ describe('growth UI', () => {
     expect(container.querySelector('[data-growth-kind="gems"] img')).toHaveAttribute('src', '/images/growth/gem-buddy.png')
     expect(container.querySelector('[data-growth-kind="streak"]')).toBeInTheDocument()
     expect(container.querySelector('[data-growth-kind="freeze"]')).toBeInTheDocument()
+    const metrics = Array.from(container.querySelectorAll('.growth-metric'))
+    expect(metrics).toHaveLength(4)
+    expect(metrics.every((metric) => metric.querySelector('.growth-metric__copy') !== null)).toBe(true)
   })
 
   it('describes an unfinished day and progress toward the next seven-day milestone', () => {
