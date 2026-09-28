@@ -72,6 +72,15 @@ describe('accessible learning shell', () => {
     expect(globalCss).toContain('@media (prefers-reduced-motion: reduce)')
   })
 
+  it('keeps growth and clause motion contracts available to the shared stylesheet', () => {
+    expect(globalCss).toContain('@keyframes buddy-idle')
+    expect(globalCss).toContain('@keyframes buddy-reward')
+    expect(globalCss).toContain('@keyframes clause-error')
+    expect(globalCss).toContain('[data-growth-motion="reward"]')
+    expect(globalCss).toContain('[data-error-motion="clause"]')
+    expect(globalCss).toContain('animation-duration: .01ms !important')
+  })
+
   it('keeps app icons and their layout hooks within compact visual bounds', () => {
     expect(globalCss).toContain('.app-icon { width: 1.25rem; height: 1.25rem; flex: 0 0 auto; }')
     expect(globalCss).toContain('.app-shell__desktop-nav a, .app-shell__mobile-nav a { display: flex; align-items: center; gap: .65rem;')
