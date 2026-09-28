@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useProgress } from '../progress/ProgressProvider'
 import type { PurchaseReason } from '../progress/growth/types'
+import { GrowthBuddy } from './GrowthBuddy'
 import { PressableButton } from './PressableButton'
 
 const messages: Record<PurchaseReason, string> = {
@@ -21,6 +22,7 @@ export const FreezeShop = () => {
   const { state, actions } = useProgress()
   const [purchasing, setPurchasing] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
+  const [purchaseCelebration, setPurchaseCelebration] = useState(0)
   const full = state.freezes >= 2
   const shortfall = Math.max(0, 50 - state.gems)
   const disabled = purchasing || full || shortfall > 0
@@ -32,6 +34,7 @@ export const FreezeShop = () => {
     try {
       const result = await actions.purchaseFreeze(purchaseActionId())
       setMessage(messages[result.reason])
+      if (result.reason === 'purchased') setPurchaseCelebration((count) => count + 1)
     } catch {
       setMessage('兑换暂未完成，请检查设备日期后重试。')
     } finally {
@@ -40,7 +43,7 @@ export const FreezeShop = () => {
   }
 
   return <section className="freeze-shop" aria-labelledby="freeze-shop-title">
-    <div className="freeze-shop__icon" aria-hidden="true">◇</div>
+    <div className="freeze-shop__icon" aria-hidden="true"><GrowthBuddy key={purchaseCelebration} kind="freeze" motion={purchaseCelebration > 0 ? 'shield' : 'idle'} /></div>
     <div className="freeze-shop__copy">
       <p className="freeze-shop__eyebrow">STREAK_INSURANCE</p>
       <h2 id="freeze-shop-title">连续保护</h2>

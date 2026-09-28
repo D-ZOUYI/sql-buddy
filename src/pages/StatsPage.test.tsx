@@ -33,6 +33,14 @@ describe('growth statistics page', () => {
     expect(screen.getByTestId('stats-completed')).toHaveTextContent('0')
     expect(screen.getByTestId('stats-first-try')).toHaveTextContent('0')
 
+    const metrics = document.querySelector('.stats-grid')
+    expect(metrics?.querySelector('[data-metric="xp"] [data-growth-kind="xp"]')).toBeInTheDocument()
+    expect(metrics?.querySelector('[data-metric="gems"] [data-growth-kind="gems"]')).toBeInTheDocument()
+    expect(metrics?.querySelector('[data-metric="streak"] [data-growth-kind="streak"]')).toBeInTheDocument()
+    expect(metrics?.querySelector('[data-metric="freezes"] [data-growth-kind="freeze"]')).toBeInTheDocument()
+    expect(metrics?.querySelector('[data-metric="completed"] [data-icon="complete"]')).toBeInTheDocument()
+    expect(metrics?.querySelector('[data-metric="first-try"] [data-icon="challenge"]')).toBeInTheDocument()
+
     const calendar = screen.getByRole('region', { name: '本月学习记录' })
     expect(within(calendar).getAllByTestId('calendar-cell')).toHaveLength(42)
     expect(within(calendar).getByText('今天待学习')).toBeInTheDocument()
@@ -62,6 +70,9 @@ describe('growth statistics page', () => {
     const user = userEvent.setup()
     renderStats(fiveDayState())
 
+    const shop = screen.getByRole('region', { name: '连续保护' })
+    expect(shop.querySelector('[data-growth-kind="freeze"]')).toHaveAttribute('data-growth-motion', 'idle')
+
     expect(screen.getByTestId('stats-gems')).toHaveTextContent('50')
     expect(screen.getByTestId('stats-freezes')).toHaveTextContent('1')
     await user.click(screen.getByRole('button', { name: '兑换 1 个连续保护' }))
@@ -70,13 +81,16 @@ describe('growth statistics page', () => {
     expect(screen.getByTestId('stats-gems')).toHaveTextContent('0')
     expect(screen.getByTestId('stats-freezes')).toHaveTextContent('2')
     expect(screen.getByRole('button', { name: '连续保护库存已满' })).toBeDisabled()
+    expect(shop.querySelector('[data-growth-kind="freeze"]')).toHaveAttribute('data-growth-motion', 'shield')
   })
 
   it('explains why a freeze cannot yet be purchased', () => {
     renderStats(createInitialProgress('2026-09-05'))
 
+    const shop = screen.getByRole('region', { name: '连续保护' })
     expect(screen.getByText('还差 50 宝石')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '宝石不足，无法兑换' })).toBeDisabled()
+    expect(shop.querySelector('[data-growth-kind="freeze"]')).toHaveAttribute('data-growth-motion', 'idle')
   })
 
   it('states every local reward that reset will clear', async () => {

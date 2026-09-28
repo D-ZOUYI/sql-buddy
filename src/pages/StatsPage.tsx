@@ -4,6 +4,8 @@ import { completedQuestionCount } from '../course/selectors'
 import { useProgress } from '../progress/ProgressProvider'
 import { ActivityCalendar } from '../ui/ActivityCalendar'
 import { FreezeShop } from '../ui/FreezeShop'
+import { AppIcon } from '../ui/AppIcon'
+import { GrowthBuddy } from '../ui/GrowthBuddy'
 import { PressableButton } from '../ui/PressableButton'
 import { ProgressBar } from '../ui/ProgressBar'
 
@@ -37,7 +39,7 @@ export const StatsPage = () => {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [confirming])
   return <section className="page-section stats-page" data-page="stats" aria-labelledby="stats-title"><p className="page-kicker">LOCAL SCOREBOARD</p><h1 id="stats-title">学习统计</h1>
-    <dl className="stats-grid"><div data-metric="xp"><dt>XP</dt><dd data-testid="stats-xp">{state.xp}</dd></div><div data-metric="gems"><dt>宝石</dt><dd data-testid="stats-gems">{state.gems}</dd></div><div data-metric="streak"><dt>连续学习</dt><dd data-testid="stats-streak">{state.streak} 天</dd></div><div data-metric="freezes"><dt>连续保护</dt><dd data-testid="stats-freezes">{state.freezes}/2</dd></div><div data-metric="completed"><dt>完成题目</dt><dd data-testid="stats-completed">{completedQuestionCount(state)}</dd></div><div data-metric="first-try"><dt>一次通过</dt><dd data-testid="stats-first-try">{firstTry}</dd></div></dl>
+    <dl className="stats-grid"><div data-metric="xp"><GrowthBuddy kind="xp" /><dt>XP</dt><dd data-testid="stats-xp">{state.xp}</dd></div><div data-metric="gems"><GrowthBuddy kind="gems" /><dt>宝石</dt><dd data-testid="stats-gems">{state.gems}</dd></div><div data-metric="streak"><GrowthBuddy kind="streak" /><dt>连续学习</dt><dd data-testid="stats-streak">{state.streak} 天</dd></div><div data-metric="freezes"><GrowthBuddy kind="freeze" /><dt>连续保护</dt><dd data-testid="stats-freezes">{state.freezes}/2</dd></div><div data-metric="completed"><AppIcon name="complete" /><dt>完成题目</dt><dd data-testid="stats-completed">{completedQuestionCount(state)}</dd></div><div data-metric="first-try"><AppIcon name="challenge" /><dt>一次通过</dt><dd data-testid="stats-first-try">{firstTry}</dd></div></dl>
     <ActivityCalendar state={state} />
     <FreezeShop />
     <section aria-label="章节进度"><h2>章节进度</h2>{course.chapters.map((chapter) => <div key={chapter.id}><p>{chapter.title} · {completedQuestionCount(state, chapter.id)}/{chapter.questions.length}</p><ProgressBar label={`${chapter.title}完成度`} value={completedQuestionCount(state, chapter.id)} total={chapter.questions.length} /></div>)}</section>
