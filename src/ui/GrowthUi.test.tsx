@@ -21,13 +21,24 @@ const learnedState = (): ProgressState => submitProgress(createInitialProgress('
 describe('growth UI', () => {
   it('shows XP, gems, streak and freeze inventory as compact query metrics', () => {
     const state = learnedState()
-    render(<ProgressProvider storage={new SeedStorage(JSON.stringify(state))} clock={() => new Date('2026-09-01T04:00:00Z')}><GrowthStatus variant="desktop" /></ProgressProvider>)
+    const { container } = render(<ProgressProvider storage={new SeedStorage(JSON.stringify(state))} clock={() => new Date('2026-09-01T04:00:00Z')}><GrowthStatus variant="desktop" /></ProgressProvider>)
 
     expect(screen.getByLabelText('累计 15 XP')).toBeInTheDocument()
     expect(screen.getByText('15 XP')).toBeVisible()
+    expect(screen.getByText('XP')).toBeVisible()
     expect(screen.getByRole('link', { name: '10 宝石，前往学习统计' })).toHaveAttribute('href', '#/stats')
+    expect(screen.getByText('宝石')).toBeVisible()
     expect(screen.getByLabelText('连续学习 1 天')).toBeInTheDocument()
+    expect(screen.getByText('连续')).toBeVisible()
+    expect(screen.getByText('1 天')).toBeVisible()
     expect(screen.getByRole('link', { name: '1 个连续保护，前往冻结兑换' })).toHaveAttribute('href', '#/stats')
+    expect(screen.getByText('保护')).toBeVisible()
+    expect(screen.getByText('1/2')).toBeVisible()
+    expect(container.querySelectorAll('[data-growth-kind]')).toHaveLength(4)
+    expect(container.querySelector('[data-growth-kind="xp"] img')).toHaveAttribute('src', '/images/growth/xp-buddy.png')
+    expect(container.querySelector('[data-growth-kind="gems"] img')).toHaveAttribute('src', '/images/growth/gem-buddy.png')
+    expect(container.querySelector('[data-growth-kind="streak"]')).toBeInTheDocument()
+    expect(container.querySelector('[data-growth-kind="freeze"]')).toBeInTheDocument()
   })
 
   it('describes an unfinished day and progress toward the next seven-day milestone', () => {
