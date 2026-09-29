@@ -10,7 +10,7 @@
     "dev": "concurrently -k -n web,api \"npm:dev:web -- --host 127.0.0.1\" \"npm:dev:api\"",
     "dev:web": "vite",
     "dev:api": "tsx watch server/index.ts",
-    "build": "tsc -b && tsc -p tsconfig.server.json --noEmit && vite build && tsup server/index.ts server/scripts/create-admin.ts --format esm --platform node --out-dir dist-server --clean",
+    "build": "tsc -b && tsc -p tsconfig.server.json --noEmit && vite build && tsup --config tsup.config.ts server/index.ts server/scripts/create-admin.ts --format esm --platform node --out-dir dist-server --clean",
     "admin:create": "tsx server/scripts/create-admin.ts",
     "start": "node dist-server/index.js",
     "test": "npm run test:client && npm run test:server",
