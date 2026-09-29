@@ -76,4 +76,27 @@ describe('api transport', () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it('preserves known connectivity failures while reading a resolved response body', async () => {
+    const connectivityFailure = new TypeError('Failed to fetch')
+    const response = {
+      ok: true,
+      status: 200,
+      text: vi.fn().mockRejectedValue(connectivityFailure),
+      json: vi.fn().mockRejectedValue(connectivityFailure),
+    } as unknown as Response
+    const transport = createApiTransport(vi.fn<typeof fetch>().mockResolvedValue(response))
+    await expect(transport.request('/api/auth/session')).rejects.toBeInstanceOf(NetworkError)
+  })
+
+  it('keeps non-network body read failures as invalid_response', async () => {
+    const response = {
+      ok: true,
+      status: 200,
+      text: vi.fn().mockRejectedValue(new TypeError('decoder bug')),
+      json: vi.fn().mockRejectedValue(new TypeError('decoder bug')),
+    } as unknown as Response
+    const transport = createApiTransport(vi.fn<typeof fetch>().mockResolvedValue(response))
+    await expect(transport.request('/api/auth/session')).rejects.toMatchObject({ code: 'invalid_response' })
+  })
 })

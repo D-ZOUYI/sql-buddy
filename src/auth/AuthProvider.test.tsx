@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { NetworkError } from '../api/client'
+import { createApiTransport, NetworkError } from '../api/client'
 import { AuthOperationSupersededError, AuthProvider, useAuth } from './AuthProvider'
 import { ACCOUNT_CACHE_KEY, type AccountUser } from './types'
 
@@ -92,6 +92,24 @@ describe('AuthProvider', () => {
     expect(JSON.stringify(saved)).not.toContain('secret')
   })
 
+  it('rejects a resubmit response for another identity without publishing or caching it', async () => {
+    const cleanup = vi.fn()
+    const other = { ...user, id: 'u2', username: '其他账户' }
+    const client = fakeClient({ resubmit: vi.fn().mockResolvedValue(other) })
+    let invokeResubmit!: () => Promise<AccountUser>
+    const Capture = () => {
+      const auth = useAuth()
+      invokeResubmit = () => auth.actions.resubmit('补充理由')
+      return <Probe />
+    }
+    render(<AuthProvider client={client as never} onSessionCleared={cleanup}><Capture /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u1'))
+    await expect(invokeResubmit()).rejects.toMatchObject({ code: 'invalid_response' })
+    expect(screen.getByTestId('user-id')).toHaveTextContent('u1')
+    expect(JSON.parse(window.localStorage.getItem(ACCOUNT_CACHE_KEY) ?? '{}')).toEqual({ user, expiresAt: future })
+    expect(cleanup).not.toHaveBeenCalled()
+  })
+
   it('notifies cleanup exactly once when login switches identities', async () => {
     const cleanup = vi.fn()
     const newer = { ...user, id: 'u2', username: '新账户' }
@@ -174,6 +192,20 @@ describe('AuthProvider', () => {
     seedCache({ user, expiresAt: '2026-10-01T00:00:00.000Z' })
     const client = fakeClient({ session: vi.fn().mockRejectedValue(new NetworkError()) })
     render(<AuthProvider client={client as never} now={() => new Date('2026-09-28T00:00:00.000Z')}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('offline')).toHaveTextContent('true'))
+  })
+
+  it('restores strict cache when a resolved session loses connectivity while reading its body', async () => {
+    seedCache({ user, expiresAt: '2026-10-01T00:00:00.000Z' })
+    const bodyReadFailure = new TypeError('Failed to fetch')
+    const response = {
+      ok: true,
+      status: 200,
+      text: vi.fn().mockRejectedValue(bodyReadFailure),
+      json: vi.fn().mockRejectedValue(bodyReadFailure),
+    } as unknown as Response
+    const transport = createApiTransport(vi.fn<typeof fetch>().mockResolvedValue(response))
+    render(<AuthProvider transport={transport} now={() => new Date('2026-09-28T00:00:00.000Z')}><Probe /></AuthProvider>)
     await waitFor(() => expect(screen.getByTestId('offline')).toHaveTextContent('true'))
   })
 

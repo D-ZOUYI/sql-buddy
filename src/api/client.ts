@@ -73,12 +73,18 @@ const parseBody = async (response: Response): Promise<unknown> => {
     } catch {
       return undefined
     }
-  } catch {
+  } catch (caught) {
+    if (caught instanceof NetworkError || isFetchConnectivityError(caught)) {
+      throw caught instanceof NetworkError ? caught : new NetworkError()
+    }
     // A test double (or an older Response implementation) may only provide
     // json(). Keep that fallback defensive as well.
     try {
       return await response.json()
-    } catch {
+    } catch (fallbackError) {
+      if (fallbackError instanceof NetworkError || isFetchConnectivityError(fallbackError)) {
+        throw fallbackError instanceof NetworkError ? fallbackError : new NetworkError()
+      }
       return undefined
     }
   }

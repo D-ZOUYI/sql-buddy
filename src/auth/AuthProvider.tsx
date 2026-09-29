@@ -494,6 +494,7 @@ export const AuthProvider = ({
     if (current.kind !== 'authenticated') throw new ApiError(401, 'unauthorized', '请先登录')
     const user = readResubmittedUser(await clientRef.current.resubmit(reason))
     if (generation !== mutationGenerationRef.current || !mountedRef.current) throw new AuthOperationSupersededError()
+    if (user.id !== current.user.id || currentUserRef.current?.id !== current.user.id) throw invalidResponse()
     if (!isFutureExpiry(current.expiresAt, nowRef.current)) {
       clearCurrent(true)
       throw new ApiError(401, 'session_expired', '登录已过期，请重新登录')
