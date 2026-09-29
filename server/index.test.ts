@@ -229,6 +229,127 @@ describe('server lifecycle', () => {
 })
 
 describe('incomplete request shutdown', () => {
+  it('closes an incomplete request when the app throws before reading its body', async () => {
+    const logs: Array<{ method: string; pathname: string; status: number; requestId: string }> = []
+    const server = createApiServer(async () => {
+      throw new Error('app failure before body read')
+    }, {
+      logger: (entry) => logs.push(entry),
+      requestIdFactory: () => 'incomplete-failure-request',
+    })
+
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(0, '127.0.0.1', () => resolve())
+    })
+
+    try {
+      const address = server.address() as AddressInfo
+      const result = await new Promise<{ data: string; closed: boolean }>((resolve, reject) => {
+        const socket = createConnection(address.port, '127.0.0.1')
+        let data = ''
+        let settled = false
+        const timer = setTimeout(() => {
+          if (settled) return
+          settled = true
+          socket.destroy()
+          resolve({ data, closed: false })
+        }, 1_000)
+        socket.setEncoding('utf8')
+        socket.on('connect', () => {
+          socket.write([
+            'POST /api/failure HTTP/1.1',
+            'Host: 127.0.0.1',
+            'Connection: keep-alive',
+            'Content-Type: application/json',
+            'Content-Length: 32',
+            '',
+            '',
+          ].join('\r\n'))
+        })
+        socket.on('data', (chunk: string) => {
+          data += chunk
+        })
+        socket.on('error', (error) => {
+          if (!settled) {
+            clearTimeout(timer)
+            settled = true
+            reject(error)
+          }
+        })
+        socket.on('close', () => {
+          if (settled) return
+          clearTimeout(timer)
+          settled = true
+          resolve({ data, closed: true })
+        })
+      })
+
+      expect(result.closed).toBe(true)
+      expect(result.data).toContain('HTTP/1.1 500')
+      expect(result.data).toMatch(/connection: close/i)
+      expect(result.data).toContain('x-request-id: incomplete-failure-request')
+      expect(result.data).toContain('internal_error')
+      expect(logs).toEqual([{
+        method: 'POST',
+        pathname: '/api/failure',
+        status: 500,
+        requestId: 'incomplete-failure-request',
+      }])
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('server.close timed out')), 1_000)
+        server.close((error) => {
+          clearTimeout(timer)
+          if (error) reject(error)
+          else resolve()
+        })
+      })
+    }
+  })
+
+  it('returns a complete 500 response when the app throws after a complete request', async () => {
+    const logs: Array<{ method: string; pathname: string; status: number; requestId: string }> = []
+    const server = createApiServer(async () => {
+      throw new Error('complete app failure')
+    }, {
+      logger: (entry) => logs.push(entry),
+      requestIdFactory: () => 'complete-failure-request',
+    })
+
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(0, '127.0.0.1', () => resolve())
+    })
+
+    try {
+      const address = server.address() as AddressInfo
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/failure`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': '2' },
+        body: '{}',
+      })
+      expect(response.status).toBe(500)
+      expect(response.headers.get('x-request-id')).toBe('complete-failure-request')
+      await expect(response.json()).resolves.toEqual({
+        error: {
+          code: 'internal_error',
+          message: '服务器暂时不可用',
+        },
+      })
+      expect(logs).toEqual([{
+        method: 'POST',
+        pathname: '/api/failure',
+        status: 500,
+        requestId: 'complete-failure-request',
+      }])
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve())
+      })
+    }
+  })
+
   it('returns 413 and closes an incomplete oversized request so server.close completes', async () => {
     const server = createApiServer(async (request) => {
       try {

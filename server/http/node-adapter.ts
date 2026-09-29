@@ -111,6 +111,8 @@ const hasIncompleteRequestBody = (request: IncomingMessage): boolean => (
 
 const REQUEST_BODY_DRAIN_TIMEOUT_MS = 250
 
+const requestCleanupCallbacks = new WeakMap<ServerResponse, () => void>()
+
 const drainWebRequestBody = async (request: Request): Promise<void> => {
   if (request.body === null) return
 
@@ -179,6 +181,26 @@ const closeRequestSocketGracefully = (request: IncomingMessage): void => {
   fallbackTimer.unref()
 }
 
+const attachRequestCleanup = (request: IncomingMessage, response: ServerResponse): void => {
+  response.shouldKeepAlive = false
+  if (requestCleanupCallbacks.has(response)) {
+    response.setHeader('connection', 'close')
+    return
+  }
+  response.setHeader('connection', 'close')
+  let cleanupDone = false
+  const finishRequestCleanup = (): void => {
+    if (cleanupDone) return
+    cleanupDone = true
+    response.off('finish', finishRequestCleanup)
+    response.off('close', finishRequestCleanup)
+    closeRequestSocketGracefully(request)
+  }
+  response.once('finish', finishRequestCleanup)
+  response.once('close', finishRequestCleanup)
+  requestCleanupCallbacks.set(response, finishRequestCleanup)
+}
+
 const cancelResponseBody = (body: ReadableStream<Uint8Array>): void => {
   const reader = body.getReader()
   try {
@@ -235,20 +257,7 @@ const writeWebResponse = async (
   if (setCookies.length > 0) response.setHeader('set-cookie', setCookies)
 
 
-  let requestCleanupDone = false
-  const finishRequestCleanup = (): void => {
-    if (requestCleanupDone) return
-    requestCleanupDone = true
-    response.off('finish', finishRequestCleanup)
-    response.off('close', finishRequestCleanup)
-    if (incompleteRequest) closeRequestSocketGracefully(request)
-  }
-  if (incompleteRequest) {
-    response.shouldKeepAlive = false
-    response.setHeader('connection', 'close')
-    response.once('finish', finishRequestCleanup)
-    response.once('close', finishRequestCleanup)
-  }
+  if (incompleteRequest) attachRequestCleanup(request, response)
 
   if (request.method === 'HEAD') {
     if (result.body !== null) cancelResponseBody(result.body)
@@ -385,16 +394,42 @@ export const createNodeAdapter = (app: ApiApp, options: NodeAdapterOptions = {})
           // Logging must never affect delivery.
         }
       }
-      response.destroy()
+      try {
+        response.destroy()
+      } catch {
+        // The transport is already unavailable.
+      }
       return
     }
     const requestId = webRequest === undefined
       ? safeRequestId(requestIdFactory)
       : (ensureRequestContext(webRequest, requestIdFactory).requestId as string)
-    for (const name of response.getHeaderNames()) response.removeHeader(name)
+    const needsRequestCleanup = hasIncompleteRequestBody(request)
+      || (webRequest !== undefined && requestBodyNeedsTransportCleanup(webRequest))
+    if (needsRequestCleanup && webRequest !== undefined) {
+      try {
+        await drainWebRequestBody(webRequest)
+      } catch {
+        // The request stream may already be locked or closed; close the socket below.
+      }
+    }
+    try {
+      for (const name of response.getHeaderNames()) response.removeHeader(name)
+    } catch {
+      // The response may already be partially torn down.
+    }
+    try {
+      if (needsRequestCleanup) attachRequestCleanup(request, response)
+    } catch {
+      // A response transport failure must not prevent the safe fallback attempt.
+    }
     const fallback = internalError(requestId)
-    response.statusCode = fallback.status
-    fallback.headers.forEach((value, name) => response.setHeader(name, value))
+    try {
+      response.statusCode = fallback.status
+      fallback.headers.forEach((value, name) => response.setHeader(name, value))
+    } catch {
+      // Logging and the final destroy fallback below remain best effort.
+    }
     if (webRequest !== undefined) logTransportResponse(webRequest, 500, requestId, logger)
     else {
       try {
@@ -408,7 +443,15 @@ export const createNodeAdapter = (app: ApiApp, options: NodeAdapterOptions = {})
         // Logging must never affect delivery.
       }
     }
-    response.end(await fallback.text())
+    try {
+      response.end(await fallback.text())
+    } catch {
+      try {
+        response.destroy()
+      } catch {
+        // The transport is already unavailable.
+      }
+    }
   }
 }
 
