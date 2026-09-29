@@ -48,19 +48,20 @@ code { overflow-wrap: anywhere; }
 .account-menu__identity { display: flex; align-items: center; gap: .5rem; min-width: 0; color: var(--ink); font-weight: 800; }
 .account-menu__avatar { display: grid; width: 2.25rem; height: 2.25rem; flex: 0 0 2.25rem; place-items: center; border: 1px solid var(--brand-edge); border-radius: 50%; color: var(--brand-dark); background: var(--brand-soft); font-weight: 900; }
 .account-menu__username { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-menu__status { color: var(--muted); font-size: .76rem; font-weight: 700; }
 .account-menu__actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .account-menu__admin-link { min-width: 0; min-height: 44px; padding: .45rem .6rem; border-radius: var(--radius-sm); }
 .account-menu__logout { min-width: 0; min-height: 44px; padding: .45rem .6rem; font-size: .86rem; }
 .account-menu__error { padding: .45rem .55rem; margin: 0; border-left: .25rem solid var(--danger); color: var(--danger-dark); background: #fff1f1; font-size: .8rem; font-weight: 700; overflow-wrap: anywhere; }
-.app-shell[data-focus-mode] { grid-template-columns: minmax(0, 1fr); max-width: 75rem; }
+.app-shell[data-focus-mode] { --focus-account-lane: 4.25rem; grid-template-columns: minmax(0, 1fr); max-width: 75rem; }
 .app-shell[data-focus-mode] .app-shell__rail, .app-shell[data-focus-mode] .app-shell__status { display: none; }
-.app-shell[data-focus-mode] .app-shell__main { grid-column: 1; max-width: none; }
+.app-shell[data-focus-mode] .app-shell__main { grid-column: 1; max-width: none; padding-top: var(--focus-account-lane); }
 .app-shell[data-focus-mode] .app-shell__rail { position: fixed; top: var(--space-3); right: var(--space-3); z-index: 4; display: block; }
 .app-shell[data-focus-mode] .app-shell__brand { padding: 0; }
 .app-shell[data-focus-mode] .app-shell__brand > .database-buddy, .app-shell[data-focus-mode] .app-shell__brand > div:not(.account-menu) { display: none; }
 .app-shell[data-focus-mode] .app-shell__desktop-nav, .app-shell[data-focus-mode] .account-menu--desktop { display: none; }
 .app-shell[data-focus-mode] .account-menu--mobile { display: flex; align-items: center; }
-.app-shell[data-focus-mode] .account-menu--mobile .account-menu__username, .app-shell[data-focus-mode] .account-menu--mobile .account-menu__admin-link { display: none; }
+.app-shell[data-focus-mode] .account-menu--mobile .account-menu__username, .app-shell[data-focus-mode] .account-menu--mobile .account-menu__status, .app-shell[data-focus-mode] .account-menu--mobile .account-menu__admin-link { display: none; }
 .app-shell[data-focus-mode] .account-menu--mobile .account-menu__logout { width: 2.8rem; padding: .25rem; overflow: hidden; font-size: 0; }
 
 /* administrator review */
@@ -359,7 +360,7 @@ code { overflow-wrap: anywhere; }
   .app-shell[data-focus-mode] .app-shell__brand .account-menu--mobile { display: flex; flex: 0 0 auto; }
   .app-shell[data-focus-mode] .account-menu--mobile .account-menu__logout { width: auto; padding: .45rem .6rem; font-size: .86rem; }
   .app-shell[data-focus-mode] .app-shell__mobile-nav { display: none; }
-  .app-shell[data-focus-mode] .app-shell__main { padding-bottom: var(--space-2); }
+  .app-shell[data-focus-mode] .app-shell__main { padding-top: 0; padding-bottom: var(--space-2); }
   .learning-path__chapter { padding-left: 4.3rem; }
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats-grid > div { min-height: 7.4rem; }
@@ -399,6 +400,10 @@ code { overflow-wrap: anywhere; }
   .admin-review-dialog, .admin-detail-dialog { width: min(100%, 32rem); max-height: calc(100vh - 2rem); overflow-y: auto; padding: var(--space-3); }
   .admin-detail-dialog__header { align-items: stretch; flex-direction: column; }
   .admin-detail-dialog__header .pressable-button { width: 100%; }
+}
+
+@media (min-width: 681px) and (max-width: 1024px) {
+  .app-shell[data-focus-mode] { --focus-account-lane: 4.25rem; }
 }
 
 @media (min-width: 901px) {

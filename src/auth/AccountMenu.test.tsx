@@ -30,6 +30,7 @@ describe('AccountMenu', () => {
 
     expect(await screen.findByText('审核员')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: '审' })).toBeInTheDocument()
+    expect(screen.getByText('账号状态：已通过')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '审核后台' })).toHaveAttribute('href', '#/admin')
     expect(screen.getByRole('button', { name: '退出登录' })).toBeInTheDocument()
   })

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import type { AdminUser } from './types'
+import { focusFirstDialogControl, trapDialogFocus } from './dialog-focus'
 
 export type ReviewAction = 'approve' | 'reject' | 'suspend' | 'restore'
 
@@ -22,8 +23,6 @@ const copyFor = (action: ReviewAction): { readonly title: string; readonly confi
   return { title: '停用账号', confirm: '确认停用', reasonLabel: '停用理由', reasonError: '请填写停用理由' }
 }
 
-const focusableSelector = 'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), a[href]'
-
 export const ReviewDialog = ({ action, user, pending = false, error = null, returnFocusRef, onCancel, onConfirm }: ReviewDialogProps) => {
   const dialogRef = useRef<HTMLDivElement>(null)
   const [reason, setReason] = useState('')
@@ -38,11 +37,7 @@ export const ReviewDialog = ({ action, user, pending = false, error = null, retu
 
   useEffect(() => {
     const dialog = dialogRef.current
-    const focusFirst = () => {
-      const target = dialog?.querySelector<HTMLElement>(hasReason ? 'textarea, button' : 'button')
-      target?.focus()
-    }
-    focusFirst()
+    focusFirstDialogControl(dialog, hasReason ? 'textarea, button' : 'button')
     return () => {
       const returnTarget = returnFocusRef?.current
       if (returnTarget?.isConnected) returnTarget.focus()
@@ -55,18 +50,7 @@ export const ReviewDialog = ({ action, user, pending = false, error = null, retu
       if (!pending) onCancel()
       return
     }
-    if (event.key !== 'Tab') return
-    const elements = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(focusableSelector) ?? [])
-    if (elements.length === 0) return
-    const first = elements[0]
-    const last = elements[elements.length - 1]
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault()
-      first.focus()
-    }
+    trapDialogFocus(event, dialogRef.current)
   }
 
   const confirm = () => {

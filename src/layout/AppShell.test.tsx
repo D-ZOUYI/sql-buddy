@@ -2,6 +2,18 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { ProgressProvider } from '../progress/ProgressProvider'
 import { AppShell } from './AppShell'
+import { AuthProvider } from '../auth/AuthProvider'
+import { readFileSync } from 'node:fs'
+
+const globalCss = readFileSync('src/styles/global.css', 'utf8')
+const expiry = '2099-01-01T00:00:00.000Z'
+const adminAuthClient = {
+  session: async () => ({ user: { id: 'admin-1', username: '审核员', role: 'admin' as const, status: 'approved' as const, applicationReason: '管理', rejectionReason: null }, expiresAt: expiry }),
+  register: async () => ({ user: { id: 'admin-1', username: '审核员', role: 'admin' as const, status: 'approved' as const, applicationReason: '管理', rejectionReason: null }, expiresAt: expiry }),
+  login: async () => ({ user: { id: 'admin-1', username: '审核员', role: 'admin' as const, status: 'approved' as const, applicationReason: '管理', rejectionReason: null }, expiresAt: expiry }),
+  logout: async () => undefined,
+  resubmit: async () => ({ id: 'admin-1', username: '审核员', role: 'admin' as const, status: 'approved' as const, applicationReason: '管理', rejectionReason: null }),
+}
 
 const unavailableStorage = {
   getItem: () => { throw new Error('unavailable') },
@@ -38,5 +50,18 @@ describe('AppShell', () => {
   it('shows the session-only warning when persistence is unavailable', () => {
     render(<ProgressProvider storage={unavailableStorage}><AppShell routeKind="learn"><p>内容</p></AppShell></ProgressProvider>)
     expect(screen.getAllByRole('status')[0]).toHaveTextContent('仅本页有效，尚未保存')
+  })
+
+  it('keeps one compact account entry in focus mode and reserves the top lane above growth status', async () => {
+    render(<AuthProvider client={adminAuthClient}><ProgressProvider><AppShell routeKind="exercise"><p>内容</p></AppShell></ProgressProvider></AuthProvider>)
+
+    const shell = document.querySelector('.app-shell[data-focus-mode]')
+    expect(shell).toBeInTheDocument()
+    expect(await screen.findByTestId('account-menu')).toHaveAttribute('data-variant', 'mobile')
+    expect(shell?.querySelectorAll('[data-testid="account-menu"]')).toHaveLength(1)
+    expect(shell?.querySelector('.growth-status--compact')).toBeInTheDocument()
+    expect(globalCss).toContain('--focus-account-lane')
+    expect(globalCss).toMatch(/\.app-shell\[data-focus-mode\] \.app-shell__main \{[^}]*padding-top: var\(--focus-account-lane\);/)
+    expect(globalCss).toMatch(/@media \(min-width: 681px\) and \(max-width: 1024px\)/)
   })
 })

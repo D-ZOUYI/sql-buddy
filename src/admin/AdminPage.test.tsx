@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../auth/AuthProvider'
@@ -21,6 +21,8 @@ const pendingApplicant: AdminUser = {
   applicationSubmittedAt: '2026-09-28T08:00:00.000Z',
   statusUpdatedAt: '2026-09-28T08:00:00.000Z',
 }
+const approvedApplicant: AdminUser = { ...pendingApplicant, status: 'approved', rejectionReason: null }
+const suspendedApplicant: AdminUser = { ...approvedApplicant, status: 'suspended', rejectionReason: '暂停核查' }
 const audit = [{
   id: 'audit-1', actorUserId: 'admin-1', targetUserId: 'learner-1', action: 'applied' as const, reason: null, createdAt: pendingApplicant.createdAt,
 }]
@@ -146,5 +148,53 @@ describe('AdminPage', () => {
     await user.click(confirm)
     await user.click(confirm)
     expect(approve).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows an empty state for a valid empty list', async () => {
+    const api = fakeAdminApi({ list: vi.fn().mockResolvedValue([]) })
+    renderAdminPage(api)
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('当前筛选没有账号'))
+    expect(screen.queryByRole('table', { name: '账号审核列表' })).not.toBeInTheDocument()
+  })
+
+  it('requires suspend and restore confirmations and replaces the row with authoritative responses', async () => {
+    const list = vi.fn().mockResolvedValue([approvedApplicant])
+    const suspend = vi.fn().mockResolvedValue(suspendedApplicant)
+    const restore = vi.fn().mockResolvedValue(approvedApplicant)
+    const api = fakeAdminApi({ list, suspend, restore })
+    const user = userEvent.setup()
+    renderAdminPage(api)
+    await user.click(await screen.findByRole('button', { name: '全部' }))
+    await user.click(await screen.findByRole('button', { name: '停用 待审核用户' }))
+    await user.type(screen.getByLabelText('停用理由'), '暂停核查')
+    await user.click(screen.getByRole('button', { name: '确认停用' }))
+    await waitFor(() => expect(suspend).toHaveBeenCalledWith('learner-1', '暂停核查'))
+    expect(await screen.findByRole('button', { name: '恢复 待审核用户' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '恢复 待审核用户' }))
+    await user.click(screen.getByRole('button', { name: '确认恢复' }))
+    await waitFor(() => expect(restore).toHaveBeenCalledWith('learner-1'))
+    expect(await screen.findByRole('button', { name: '停用 待审核用户' })).toBeInTheDocument()
+  })
+
+  it('shows detail errors, retries them, traps focus and returns focus after Escape', async () => {
+    const detail = vi.fn().mockRejectedValueOnce(new Error('temporary')).mockResolvedValueOnce({ user: pendingApplicant, audit })
+    const api = fakeAdminApi({ detail })
+    const user = userEvent.setup()
+    renderAdminPage(api)
+    const trigger = await screen.findByRole('button', { name: '查看待审核用户详情' })
+    await user.click(trigger)
+    expect(await screen.findByRole('alert')).toHaveTextContent('详情暂时无法加载')
+    await user.click(screen.getByRole('button', { name: '重试' }))
+    const dialog = await screen.findByRole('dialog', { name: '待审核用户详情' })
+    const close = within(dialog).getByRole('button', { name: '关闭详情' })
+    expect(close).toHaveFocus()
+    fireEvent.keyDown(dialog, { key: 'Tab' })
+    expect(close).toHaveFocus()
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })
+    expect(close).toHaveFocus()
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(trigger).toHaveFocus()
+    expect(detail).toHaveBeenCalledTimes(2)
   })
 })

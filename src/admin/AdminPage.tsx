@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { ReviewDialog, type ReviewAction } from './ReviewDialog'
 import { createAdminApi, type AdminApi } from './api'
 import type { AdminDetail, AdminStatus, AdminUser } from './types'
+import { focusFirstDialogControl, trapDialogFocus } from './dialog-focus'
 
 export interface AdminPageProps {
   /** A test or host application may inject a complete admin client. */
@@ -98,8 +99,10 @@ const AdminDetailDialog = ({
   const dialogRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const dialog = dialogRef.current
-    dialog?.querySelector<HTMLElement>('button')?.focus()
+    focusFirstDialogControl(dialogRef.current, 'button')
+  }, [state.kind])
+
+  useEffect(() => {
     return () => {
       const trigger = returnFocusRef.current
       if (trigger?.isConnected) trigger.focus()
@@ -110,7 +113,9 @@ const AdminDetailDialog = ({
     if (event.key === 'Escape') {
       event.preventDefault()
       onClose()
+      return
     }
+    trapDialogFocus(event, dialogRef.current)
   }
 
   return <div className="modal-backdrop admin-detail-backdrop" onKeyDown={onKeyDown}>

@@ -44,4 +44,28 @@ describe('admin API', () => {
     transport.request = vi.fn().mockResolvedValue({ user: { ...user, unexpected: true } })
     await expect(api.approve('u1')).rejects.toMatchObject({ code: 'invalid_response', status: 200 } satisfies Partial<ApiError>)
   })
+
+  it('calls detail, approve, suspend and restore on their exact routes and bodies', async () => {
+    const approved = { ...user, status: 'approved' as const, rejectionReason: null }
+    const suspended = { ...approved, status: 'suspended' as const, rejectionReason: '核查' }
+    const transport = transportFor({ user: approved, audit: [] })
+    transport.request = vi.fn()
+      .mockResolvedValueOnce({ user: approved, audit: [] })
+      .mockResolvedValueOnce({ user: approved })
+      .mockResolvedValueOnce({ user: suspended })
+      .mockResolvedValueOnce({ user: approved })
+    const api = createAdminApi(transport)
+
+    await api.detail('u/1')
+    await api.approve('u/1')
+    await api.suspend('u/1', '核查')
+    await api.restore('u/1')
+
+    expect(transport.request).toHaveBeenNthCalledWith(1, '/api/admin/users/u%2F1')
+    expect(transport.request).toHaveBeenNthCalledWith(2, '/api/admin/users/u%2F1/approve', { method: 'POST' })
+    expect(transport.request).toHaveBeenNthCalledWith(3, '/api/admin/users/u%2F1/suspend', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason: '核查' }),
+    })
+    expect(transport.request).toHaveBeenNthCalledWith(4, '/api/admin/users/u%2F1/restore', { method: 'POST' })
+  })
 })
