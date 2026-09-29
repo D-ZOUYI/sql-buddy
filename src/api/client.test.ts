@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ApiError, createApiTransport } from './client'
+import { ApiError, createApiTransport, NetworkError } from './client'
 
 describe('api transport', () => {
   it('uses same-origin credentials, maps JSON errors, handles 204 and isolates listeners', async () => {
@@ -30,5 +30,28 @@ describe('api transport', () => {
   it('rejects an empty successful JSON response with a stable client error', async () => {
     const transport = createApiTransport(vi.fn<typeof fetch>().mockResolvedValue(new Response('', { status: 200 })))
     await expect(transport.request('/api/auth/session')).rejects.toMatchObject({ code: 'invalid_response' })
+  })
+
+  it('wraps fetch connectivity failures as NetworkError and invalidates protected non-JSON 401s only', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(new Response('<html>login</html>', { status: 401 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: 'invalid_credentials', message: '用户名或密码错误' } }), {
+        status: 401, headers: { 'content-type': 'application/json' },
+      }))
+    const transport = createApiTransport(fetcher)
+    const invalidations: string[] = []
+    transport.onAuthInvalidated((code) => invalidations.push(code))
+    await expect(transport.request('/api/auth/session')).rejects.toBeInstanceOf(NetworkError)
+    await expect(transport.request('/api/progress')).rejects.toMatchObject({ code: 'request_failed' })
+    await expect(transport.request('/api/auth/login', { method: 'POST' })).rejects.toMatchObject({ code: 'invalid_credentials' })
+    expect(invalidations).toEqual(['unauthorized'])
+  })
+
+  it('does not turn an unrelated decoder TypeError into a network fallback error', async () => {
+    const decoderFailure = new TypeError('network decoder bug')
+    const transport = createApiTransport(vi.fn<typeof fetch>().mockRejectedValue(decoderFailure))
+    await expect(transport.request('/api/auth/session')).rejects.toBe(decoderFailure)
+    await expect(transport.request('/api/auth/session')).rejects.not.toBeInstanceOf(NetworkError)
   })
 })

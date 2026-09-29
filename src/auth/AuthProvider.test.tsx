@@ -1,7 +1,8 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { AuthProvider, useAuth } from './AuthProvider'
+import { NetworkError } from '../api/client'
+import { AuthOperationSupersededError, AuthProvider, useAuth } from './AuthProvider'
 import { ACCOUNT_CACHE_KEY, type AccountUser } from './types'
 
 const user: AccountUser = { id: 'u1', username: 'SQL学员', role: 'learner', status: 'approved', applicationReason: '学习', rejectionReason: null }
@@ -13,6 +14,7 @@ const Probe = () => {
   const auth = useAuth()
   return <>
     <output data-testid="kind">{auth.state.kind}</output>
+    <output data-testid="user-id">{auth.state.kind === 'authenticated' ? auth.state.user.id : ''}</output>
     <output data-testid="status">{auth.state.kind === 'authenticated' ? auth.state.user.status : ''}</output>
     <output data-testid="offline">{auth.state.kind === 'authenticated' ? String(auth.state.offline) : ''}</output>
     <output data-testid="pending">{String(auth.pending)}</output>
@@ -52,6 +54,15 @@ describe('AuthProvider', () => {
     render(<AuthProvider client={client as never}><Probe /></AuthProvider>)
     expect(screen.getByTestId('kind')).toHaveTextContent('loading')
     expect(await screen.findByTestId('kind')).toHaveTextContent('authenticated')
+  })
+
+  it('keeps authenticated state when public cache serialization throws', async () => {
+    const throwingUser = Object.assign(Object.create({ toJSON: () => { throw new Error('cannot serialize') } }), user) as AccountUser
+    const client = fakeClient({ session: vi.fn().mockResolvedValue({ user: throwingUser, expiresAt: future }) })
+    render(<AuthProvider client={client as never}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('authenticated'))
+    expect(screen.getByTestId('status')).toHaveTextContent('approved')
+    expect(JSON.parse(window.localStorage.getItem(ACCOUNT_CACHE_KEY) ?? '{}')).toEqual({ user, expiresAt: future })
   })
 
   it('restores a signed-out session and removes an old cache', async () => {
@@ -94,16 +105,31 @@ describe('AuthProvider', () => {
     expect(window.localStorage.getItem(ACCOUNT_CACHE_KEY)).toBeNull()
   })
 
+  it('preserves the logout failure after its cleanup completes', async () => {
+    const failure = new Error('logout offline')
+    const client = fakeClient({ logout: vi.fn().mockRejectedValue(failure) })
+    let invokeLogout!: () => Promise<void>
+    const Capture = () => {
+      const auth = useAuth()
+      invokeLogout = auth.actions.logout
+      return <Probe />
+    }
+    render(<AuthProvider client={client as never}><Capture /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('authenticated'))
+    await expect(invokeLogout()).rejects.toBe(failure)
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('signed-out'))
+  })
+
   it('uses strict unexpired cache only for a TypeError network bootstrap failure', async () => {
     seedCache({ user, expiresAt: '2026-10-01T00:00:00.000Z' })
-    const client = fakeClient({ session: vi.fn().mockRejectedValue(new TypeError('Failed to fetch')) })
+    const client = fakeClient({ session: vi.fn().mockRejectedValue(new NetworkError()) })
     render(<AuthProvider client={client as never} now={() => new Date('2026-09-28T00:00:00.000Z')}><Probe /></AuthProvider>)
     await waitFor(() => expect(screen.getByTestId('offline')).toHaveTextContent('true'))
   })
 
   it('removes a cache with an impossible calendar expiry instead of authenticating offline', async () => {
     seedCache({ user, expiresAt: '2026-02-31T00:00:00.000Z' })
-    const client = fakeClient({ session: vi.fn().mockRejectedValue(new TypeError('Failed to fetch')) })
+    const client = fakeClient({ session: vi.fn().mockRejectedValue(new NetworkError()) })
     render(<AuthProvider client={client as never} now={() => new Date('2026-02-01T00:00:00.000Z')}><Probe /></AuthProvider>)
     await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('unavailable'))
     expect(window.localStorage.getItem(ACCOUNT_CACHE_KEY)).toBeNull()
@@ -141,7 +167,7 @@ describe('AuthProvider', () => {
   it('refreshes when returning online from an offline cache', async () => {
     seedCache({ user, expiresAt: '2026-10-01T00:00:00.000Z' })
     const session = vi.fn()
-      .mockRejectedValueOnce(new TypeError('offline'))
+      .mockRejectedValueOnce(new NetworkError())
       .mockResolvedValueOnce({ user: suspended, expiresAt: '2026-10-01T00:00:00.000Z' })
     const client = fakeClient({ session })
     render(<AuthProvider client={client as never} now={() => new Date('2026-09-28T00:00:00.000Z')}><Probe /></AuthProvider>)
@@ -157,6 +183,7 @@ describe('AuthProvider', () => {
     const session = vi.fn()
       .mockResolvedValueOnce({ user, expiresAt: future })
       .mockResolvedValueOnce({ user: suspended, expiresAt: future })
+      .mockResolvedValueOnce({ user: null, expiresAt: null })
     const client = fakeClient({ session })
     render(<AuthProvider client={client as never} transport={transport as never}><Probe /></AuthProvider>)
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('approved'))
@@ -164,6 +191,28 @@ describe('AuthProvider', () => {
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('suspended'))
     act(() => listener?.('unauthorized'))
     await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('signed-out'))
+  })
+
+  it('revalidates unauthorized events so an old account response cannot clear a newer account', async () => {
+    let listener: ((code: 'unauthorized' | 'account_not_approved') => void) | undefined
+    const transport = { request: vi.fn(), onAuthInvalidated: vi.fn((fn) => { listener = fn; return () => undefined }) }
+    const newer = { ...user, id: 'u2', username: '新账户' }
+    const session = vi.fn()
+      .mockResolvedValueOnce({ user, expiresAt: future })
+      .mockResolvedValueOnce({ user, expiresAt: future })
+      .mockResolvedValueOnce({ user: null, expiresAt: null })
+    const client = fakeClient({ session, login: vi.fn().mockResolvedValue({ user: newer, expiresAt: future }) })
+    const ui = userEvent.setup()
+    render(<AuthProvider client={client as never} transport={transport as never}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('approved'))
+    await ui.click(screen.getByRole('button', { name: 'login' }))
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u2'))
+    act(() => listener?.('unauthorized'))
+    await waitFor(() => expect(client.session).toHaveBeenCalledTimes(2))
+    expect(screen.getByTestId('user-id')).toHaveTextContent('u2')
+    act(() => listener?.('unauthorized'))
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('signed-out'))
+    expect(client.session).toHaveBeenCalledTimes(3)
   })
 
   it('does not publish stale bootstrap results after a newer login and is safe to unmount', async () => {
@@ -188,10 +237,8 @@ describe('AuthProvider', () => {
 
   it('does not let a refresh triggered during logout resurrect auth or repopulate cache', async () => {
     const logoutRequest = deferred<void>()
-    const refreshRequest = deferred<unknown>()
     const session = vi.fn()
       .mockResolvedValueOnce({ user, expiresAt: future })
-      .mockReturnValueOnce(refreshRequest.promise)
     const client = fakeClient({
       session,
       logout: vi.fn().mockReturnValue(logoutRequest.promise),
@@ -203,22 +250,20 @@ describe('AuthProvider', () => {
     await ui.click(screen.getByRole('button', { name: 'logout' }))
     await waitFor(() => expect(client.logout).toHaveBeenCalledTimes(1))
     await ui.click(screen.getByRole('button', { name: 'refresh' }))
-    await waitFor(() => expect(client.session).toHaveBeenCalledTimes(2))
+    await act(async () => { await Promise.resolve() })
+    expect(client.session).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('status')).toHaveTextContent('approved')
 
     await act(async () => { logoutRequest.resolve() })
     await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('signed-out'))
-    refreshRequest.resolve({ user, expiresAt: future })
-    await act(async () => { await refreshRequest.promise })
     expect(screen.getByTestId('kind')).toHaveTextContent('signed-out')
     expect(window.localStorage.getItem(ACCOUNT_CACHE_KEY)).toBeNull()
   })
 
   it('does not let a refresh started during login overwrite the newer login result', async () => {
     const loginRequest = deferred<unknown>()
-    const refreshRequest = deferred<unknown>()
     const session = vi.fn()
       .mockResolvedValueOnce({ user, expiresAt: future })
-      .mockReturnValueOnce(refreshRequest.promise)
     const client = fakeClient({
       session,
       login: vi.fn().mockReturnValue(loginRequest.promise),
@@ -230,14 +275,76 @@ describe('AuthProvider', () => {
     await ui.click(screen.getByRole('button', { name: 'login' }))
     await waitFor(() => expect(client.login).toHaveBeenCalledTimes(1))
     await ui.click(screen.getByRole('button', { name: 'refresh' }))
-    await waitFor(() => expect(client.session).toHaveBeenCalledTimes(2))
+    await act(async () => { await Promise.resolve() })
+    expect(client.session).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('status')).toHaveTextContent('approved')
 
     loginRequest.resolve({ user, expiresAt: future })
     await act(async () => { await loginRequest.promise })
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('approved'))
-    refreshRequest.resolve({ user: rejected, expiresAt: future })
-    await act(async () => { await refreshRequest.promise })
     expect(screen.getByTestId('status')).toHaveTextContent('approved')
     expect(JSON.parse(window.localStorage.getItem(ACCOUNT_CACHE_KEY) ?? '{}').user.status).toBe('approved')
+  })
+
+  it('uses the latest cache after an in-flight bootstrap network failure', async () => {
+    const bootstrapRequest = deferred<unknown>()
+    const replacement = { ...user, id: 'u2', username: '新用户' }
+    const client = fakeClient({ session: vi.fn().mockReturnValue(bootstrapRequest.promise) })
+    seedCache({ user, expiresAt: '2026-10-01T00:00:00.000Z' })
+    render(<AuthProvider client={client as never} now={() => new Date('2026-09-28T00:00:00.000Z')}><Probe /></AuthProvider>)
+    await waitFor(() => expect(client.session).toHaveBeenCalledTimes(1))
+    window.localStorage.setItem(ACCOUNT_CACHE_KEY, JSON.stringify({ user: replacement, expiresAt: '2026-10-01T00:00:00.000Z' }))
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: ACCOUNT_CACHE_KEY })))
+    bootstrapRequest.reject(new NetworkError())
+    await waitFor(() => expect(screen.getByTestId('offline')).toHaveTextContent('true'))
+    expect(screen.getByTestId('status')).toHaveTextContent('approved')
+    expect(JSON.parse(window.localStorage.getItem(ACCOUNT_CACHE_KEY) ?? '{}').user.id).toBe('u2')
+  })
+
+  it('does not restore a cache for a decoder TypeError', async () => {
+    seedCache({ user, expiresAt: '2026-10-01T00:00:00.000Z' })
+    const client = fakeClient({ session: vi.fn().mockRejectedValue(new TypeError('decoder bug')) })
+    render(<AuthProvider client={client as never} now={() => new Date('2026-09-28T00:00:00.000Z')}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('unavailable'))
+    expect(screen.getByTestId('offline')).toHaveTextContent('')
+  })
+
+  it('marks a successful resubmit online after an offline restore', async () => {
+    seedCache({ user, expiresAt: '2026-10-01T00:00:00.000Z' })
+    const client = fakeClient({
+      session: vi.fn().mockRejectedValue(new NetworkError()),
+      resubmit: vi.fn().mockResolvedValue(rejected),
+    })
+    const ui = userEvent.setup()
+    render(<AuthProvider client={client as never} now={() => new Date('2026-09-28T00:00:00.000Z')}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('offline')).toHaveTextContent('true'))
+    await ui.click(screen.getByRole('button', { name: 'resubmit' }))
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('rejected'))
+    expect(screen.getByTestId('offline')).toHaveTextContent('false')
+  })
+
+  it('rejects superseded and unmounted mutation promises with a dedicated cancellation error', async () => {
+    const first = deferred<unknown>()
+    const client = fakeClient({
+      register: vi.fn().mockReturnValue(first.promise),
+      login: vi.fn().mockResolvedValue({ user, expiresAt: future }),
+    })
+    let invokeRegister!: () => Promise<AccountUser>
+    const Capture = () => {
+      const auth = useAuth()
+      invokeRegister = () => auth.actions.register({ username: 'new', password: 'secret', confirmPassword: 'secret', reason: '申请' })
+      return <Probe />
+    }
+    const ui = userEvent.setup()
+    const view = render(<AuthProvider client={client as never}><Capture /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('authenticated'))
+    const stale = invokeRegister()
+    await ui.click(screen.getByRole('button', { name: 'login' }))
+    first.resolve({ user, expiresAt: future })
+    await expect(stale).rejects.toBeInstanceOf(AuthOperationSupersededError)
+    const unmounted = invokeRegister()
+    view.unmount()
+    first.resolve({ user, expiresAt: future })
+    await expect(unmounted).rejects.toBeInstanceOf(AuthOperationSupersededError)
   })
 })

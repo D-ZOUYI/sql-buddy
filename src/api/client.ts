@@ -1,5 +1,14 @@
 export type AuthInvalidationCode = 'unauthorized' | 'account_not_approved'
 
+export class NetworkError extends Error {
+  readonly code = 'network_error'
+
+  constructor(message = '网络连接失败，请检查网络后重试') {
+    super(message)
+    this.name = 'NetworkError'
+  }
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -85,12 +94,22 @@ const invalidationFor = (path: string, status: number, error: ApiError): AuthInv
   // Some auth-session implementations use an empty 401 instead of an error
   // envelope. Login's invalid_credentials response must never be treated as
   // an expired browser session.
-  if (status === 401 && /^\/api\/auth\/session(?:[?#]|$)/.test(path)) return 'unauthorized'
+  if (status === 401 && /^\/api\/(?!auth\/(?:login|register)(?:[/?#]|$))/.test(path)) return 'unauthorized'
   return null
+}
+
+const isFetchConnectivityError = (error: unknown): boolean => {
+  if (error instanceof TypeError) {
+    return /failed to fetch|fetch failed|load failed|networkerror when attempting to fetch resource|network request failed/i.test(error.message)
+  }
+  return typeof DOMException !== 'undefined'
+    && error instanceof DOMException
+    && error.name === 'NetworkError'
 }
 
 export const createApiTransport = (fetcher?: Fetcher): ApiTransport => {
   const listeners = new Set<AuthInvalidationListener>()
+  const usesGlobalFetcher = fetcher === undefined
   const requestFetch: Fetcher = fetcher ?? ((input, init) => {
     if (typeof globalThis.fetch !== 'function') return Promise.reject(new TypeError('fetch is unavailable'))
     return globalThis.fetch(input, init)
@@ -108,7 +127,13 @@ export const createApiTransport = (fetcher?: Fetcher): ApiTransport => {
     async request<T>(path: string, init: RequestInit = {}) {
       if (!isSafeApiPath(path)) throw invalidPath(path)
       let response: Response
-      response = await requestFetch(path, { ...init, credentials: 'same-origin' })
+      try {
+        response = await requestFetch(path, { ...init, credentials: 'same-origin' })
+      } catch (caught) {
+        if (caught instanceof NetworkError) throw caught
+        if ((usesGlobalFetcher && caught instanceof TypeError) || isFetchConnectivityError(caught)) throw new NetworkError()
+        throw caught
+      }
       const body = await parseBody(response)
       if (!response.ok) {
         const error = body === undefined || body === null

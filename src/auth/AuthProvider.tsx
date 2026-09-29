@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { ApiError, getApiTransport, type ApiTransport } from '../api/client'
+import { ApiError, getApiTransport, NetworkError, type ApiTransport } from '../api/client'
 import { createAuthApi, type AuthApi, type LoginInput, type RegisterInput } from './api'
 import {
   ACCOUNT_CACHE_KEY,
@@ -52,6 +52,15 @@ export interface AuthProviderProps {
   readonly storage?: AuthStorageLike
 }
 
+export class AuthOperationSupersededError extends Error {
+  readonly code = 'operation_superseded'
+
+  constructor() {
+    super('账号操作已被更新的操作取代')
+    this.name = 'AuthOperationSupersededError'
+  }
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null)
 const defaultNow = (): Date => new Date()
 const OFFLINE_MESSAGE = '当前无法连接服务器，请检查网络后重试'
@@ -69,11 +78,7 @@ const errorMessage = (error: unknown): string => {
 }
 
 const isNetworkFailure = (error: unknown): boolean => {
-  if (error instanceof ApiError) return false
-  if (error instanceof TypeError) return true
-  if (!(error instanceof Error)) return false
-  if (error.name === 'TypeError' || error.name === 'NetworkError') return true
-  return /failed to fetch|network request failed/i.test(error.message)
+  return error instanceof NetworkError
 }
 
 const expiryMillis = (value: string): number => Date.parse(value)
@@ -149,10 +154,13 @@ export const AuthProvider = ({
   const sessionSequenceRef = useRef(0)
   const notifiedSessionsRef = useRef(new Set<string>())
   const mutationGenerationRef = useRef(0)
+  const selfInvalidatedGenerationRef = useRef<number | null>(null)
   const operationChainRef = useRef<Promise<unknown>>(Promise.resolve())
   const mutationChainRef = useRef<Promise<unknown>>(Promise.resolve())
+  const cacheGenerationRef = useRef(0)
   const refreshPromiseRef = useRef<Promise<void> | null>(null)
   const refreshRef = useRef<() => Promise<void>>(() => Promise.resolve())
+  const unauthorizedCheckRef = useRef<Promise<void> | null>(null)
 
   const publish = useCallback((next: AuthState) => {
     stateRef.current = next
@@ -176,8 +184,18 @@ export const AuthProvider = ({
   }, [resources.storage])
 
   const writeCache = useCallback((user: AccountUser, expiresAt: string) => {
-    const value = JSON.stringify({ user, expiresAt })
-    try { resources.storage?.setItem(ACCOUNT_CACHE_KEY, value) } catch { /* continue in memory */ }
+    try {
+      const publicUser: AccountUser = {
+        id: user.id,
+        username: user.username,
+        role: user.role,
+        status: user.status,
+        applicationReason: user.applicationReason,
+        rejectionReason: user.rejectionReason,
+      }
+      const value = JSON.stringify({ user: publicUser, expiresAt })
+      resources.storage?.setItem(ACCOUNT_CACHE_KEY, value)
+    } catch { /* continue in memory */ }
   }, [resources.storage])
 
   const readCache = useCallback((): PublicSessionEnvelope | null => {
@@ -255,7 +273,16 @@ export const AuthProvider = ({
       try {
         return await task(generation)
       } catch (caught) {
-        if (mountedRef.current && generation === mutationGenerationRef.current) setError(errorMessage(caught))
+        const preservedOwnInvalidation = selfInvalidatedGenerationRef.current === generation
+          && mutationGenerationRef.current === generation + 1
+          && mountedRef.current
+        if (selfInvalidatedGenerationRef.current === generation) selfInvalidatedGenerationRef.current = null
+        if (!preservedOwnInvalidation && (generation !== mutationGenerationRef.current || !mountedRef.current)) {
+          throw new AuthOperationSupersededError()
+        }
+        if (mountedRef.current && generation === mutationGenerationRef.current && !(caught instanceof AuthOperationSupersededError)) {
+          setError(errorMessage(caught))
+        }
         throw caught
       } finally {
         endPending()
@@ -265,9 +292,17 @@ export const AuthProvider = ({
 
   const refresh = useCallback((): Promise<void> => {
     if (refreshPromiseRef.current !== null) return refreshPromiseRef.current
-    const generation = mutationGenerationRef.current
+    const requestedGeneration = mutationGenerationRef.current
+    const mutationBarrier = mutationChainRef.current
     if (mountedRef.current) setError(null)
     const promise = enqueue(async () => {
+      // Mutations are the authoritative state writers. A refresh requested
+      // while one is pending waits for it and then becomes a no-op if that
+      // mutation advanced the epoch; this prevents transient resurrection
+      // during logout and prevents stale profiles from winning a login.
+      await mutationBarrier
+      if (requestedGeneration !== mutationGenerationRef.current || !mountedRef.current) return
+      const generation = mutationGenerationRef.current
       beginPending()
       try {
         const result = await clientRef.current.session()
@@ -302,11 +337,65 @@ export const AuthProvider = ({
   }, [beginPending, clearCurrent, endPending, enqueue, publishSession, readCache])
   refreshRef.current = refresh
 
+  const revalidateUnauthorized = useCallback((): Promise<void> => {
+    if (unauthorizedCheckRef.current !== null) return unauthorizedCheckRef.current
+    const capturedKey = sessionKeyRef.current
+    const capturedUserId = currentUserRef.current?.id ?? null
+    if (capturedKey === null || capturedUserId === null) {
+      clearCurrent(true)
+      return Promise.resolve()
+    }
+    const requestedGeneration = mutationGenerationRef.current
+    const mutationBarrier = mutationChainRef.current
+    const promise = enqueue(async () => {
+      await mutationBarrier
+      if (!mountedRef.current || requestedGeneration !== mutationGenerationRef.current
+        || sessionKeyRef.current !== capturedKey || currentUserRef.current?.id !== capturedUserId) return
+      beginPending()
+      try {
+        const result = await clientRef.current.session()
+        if (!mountedRef.current || requestedGeneration !== mutationGenerationRef.current
+          || sessionKeyRef.current !== capturedKey || currentUserRef.current?.id !== capturedUserId) return
+        if (!isSessionEnvelope(result)) throw invalidResponse()
+        if (result.user === null || result.expiresAt === null) {
+          clearCurrent(true)
+          return
+        }
+        const session = readSessionResult(result)
+        if (session.user.id !== capturedUserId) {
+          // The invalidation may belong to a request that started under an
+          // older account. A revalidation for that response must not evict a
+          // newer authenticated identity that is already in this provider.
+          return
+        }
+        publishSession(session.user, session.expiresAt, false, true)
+      } catch (caught) {
+        if (!mountedRef.current || requestedGeneration !== mutationGenerationRef.current
+          || sessionKeyRef.current !== capturedKey || currentUserRef.current?.id !== capturedUserId) return
+        if (caught instanceof ApiError && (caught.status === 401 || caught.code === 'unauthorized' || caught.code === 'unauthenticated')) {
+          clearCurrent(true)
+        } else if (mountedRef.current && !(caught instanceof NetworkError)) {
+          setError(errorMessage(caught))
+        }
+      } finally {
+        endPending()
+      }
+    })
+    const tracked = promise.finally(() => {
+      if (unauthorizedCheckRef.current === tracked) unauthorizedCheckRef.current = null
+    })
+    unauthorizedCheckRef.current = tracked
+    return tracked
+  }, [beginPending, clearCurrent, endPending, enqueue, publishSession])
+
   const bootstrap = useCallback(() => {
     const generation = mutationGenerationRef.current
+    const mutationBarrier = mutationChainRef.current
+    const cacheGeneration = cacheGenerationRef.current
     return enqueue(async () => {
+      await mutationBarrier
+      if (generation !== mutationGenerationRef.current || !mountedRef.current) return
       beginPending()
-      const cachedAtStart = readCache()
       try {
         const result = await clientRef.current.session()
         if (generation !== mutationGenerationRef.current || !mountedRef.current) return
@@ -320,7 +409,14 @@ export const AuthProvider = ({
       } catch (caught) {
         if (generation !== mutationGenerationRef.current || !mountedRef.current) return
         if (isNetworkFailure(caught)) {
-          const cached = cachedAtStart ?? readCache()
+          const cached = readCache()
+          // A cross-tab storage event may have removed/replaced the snapshot
+          // while this request was in flight. readCache() is deliberately
+          // performed after the failure; never fall back to an old snapshot.
+          if (cacheGeneration !== cacheGenerationRef.current && cached === null) {
+            publish({ kind: 'unavailable', message: OFFLINE_MESSAGE })
+            return
+          }
           if (cached !== null && isFutureExpiry(cached.expiresAt, nowRef.current)) {
             publishSession(cached.user, cached.expiresAt, true)
             return
@@ -338,7 +434,7 @@ export const AuthProvider = ({
   const register = useCallback((input: RegisterInput) => runMutation(async (generation) => {
     const result = await clientRef.current.register(input)
     const session = readSessionResult(result)
-    if (generation !== mutationGenerationRef.current || !mountedRef.current) return session.user
+    if (generation !== mutationGenerationRef.current || !mountedRef.current) throw new AuthOperationSupersededError()
     publishSession(session.user, session.expiresAt, false)
     mutationGenerationRef.current += 1
     return session.user
@@ -347,7 +443,7 @@ export const AuthProvider = ({
   const login = useCallback((input: LoginInput) => runMutation(async (generation) => {
     const result = await clientRef.current.login(input)
     const session = readSessionResult(result)
-    if (generation !== mutationGenerationRef.current || !mountedRef.current) return session.user
+    if (generation !== mutationGenerationRef.current || !mountedRef.current) throw new AuthOperationSupersededError()
     publishSession(session.user, session.expiresAt, false)
     mutationGenerationRef.current += 1
     return session.user
@@ -357,13 +453,20 @@ export const AuthProvider = ({
     const previousKey = sessionKeyRef.current
     const previousId = currentUserRef.current?.id ?? null
     return runMutation(async (generation) => {
+      let failed = false
       try {
         await clientRef.current.logout()
+      } catch (caught) {
+        failed = true
+        throw caught
       } finally {
         // A refresh can start after logout is invoked but before its request
         // settles. Invalidate only this logout's generation; a newer queued
         // mutation must remain authoritative and run normally afterward.
-        if (mutationGenerationRef.current === generation) mutationGenerationRef.current += 1
+        if (mutationGenerationRef.current === generation) {
+          mutationGenerationRef.current += 1
+          if (failed) selfInvalidatedGenerationRef.current = generation
+        }
         sessionKeyRef.current = null
         currentUserRef.current = null
         clearCache()
@@ -377,12 +480,12 @@ export const AuthProvider = ({
     const current = stateRef.current
     if (current.kind !== 'authenticated') throw new ApiError(401, 'unauthorized', '请先登录')
     const user = readResubmittedUser(await clientRef.current.resubmit(reason))
-    if (generation !== mutationGenerationRef.current || !mountedRef.current) return user
+    if (generation !== mutationGenerationRef.current || !mountedRef.current) throw new AuthOperationSupersededError()
     if (!isFutureExpiry(current.expiresAt, nowRef.current)) {
       clearCurrent(true)
       throw new ApiError(401, 'session_expired', '登录已过期，请重新登录')
     }
-    publish({ ...current, user })
+    publish({ ...current, user, offline: false })
     writeCache(user, current.expiresAt)
     mutationGenerationRef.current += 1
     return user
@@ -405,19 +508,28 @@ export const AuthProvider = ({
     if (subscribedTransport === null) return undefined
     const unsubscribe = subscribedTransport.onAuthInvalidated((code) => {
       if (code === 'unauthorized') {
-        clearCurrent(true)
+        void revalidateUnauthorized().catch(() => undefined)
       } else if (currentUserRef.current !== null) {
         void refreshRef.current().catch(() => undefined)
       }
     })
     return unsubscribe
-  }, [clearCurrent, resources.transport])
+  }, [revalidateUnauthorized, resources.transport])
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined
     const onOnline = () => { void refreshRef.current().catch(() => undefined) }
     window.addEventListener('online', onOnline)
     return () => window.removeEventListener('online', onOnline)
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === ACCOUNT_CACHE_KEY || event.key === null) cacheGenerationRef.current += 1
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
   }, [])
 
   useEffect(() => {
