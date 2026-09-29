@@ -1,17 +1,25 @@
+import type { ServerConfig } from './config.js'
+import type { AuthService } from './auth/service.js'
+import { handleAuthRoute } from './routes/auth.js'
+import { jsonResponse } from './http/json.js'
+
 export type ApiApp = (request: Request) => Promise<Response>
 
-const jsonResponse = (body: unknown, status: number): Response => new Response(JSON.stringify(body), {
-  status,
-  headers: {
-    'content-type': 'application/json; charset=utf-8',
-  },
-})
+export interface AppDependencies {
+  readonly config: ServerConfig
+  readonly auth: AuthService
+}
 
-export const createApiApp = (): ApiApp => async (request) => {
+export const createApiApp = (dependencies?: AppDependencies): ApiApp => async (request) => {
   const url = new URL(request.url)
 
   if (request.method === 'GET' && url.pathname === '/api/health') {
     return jsonResponse({ ok: true, service: 'sql-buddy-api' }, 200)
+  }
+
+  if (dependencies !== undefined) {
+    const authResponse = await handleAuthRoute(request, dependencies)
+    if (authResponse !== null) return authResponse
   }
 
   return jsonResponse({
