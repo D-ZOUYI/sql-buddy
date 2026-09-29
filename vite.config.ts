@@ -1,11 +1,20 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
+import { readServerConfig } from './server/config.js'
+
+export const getApiProxyTarget = (env: NodeJS.ProcessEnv = process.env): string => {
+  const { host, port } = readServerConfig(env)
+  const targetHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
+  return `http://${targetHost}:${port}`
+}
+
+const apiProxyTarget = getApiProxyTarget()
 
 export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '/api': 'http://127.0.0.1:8787',
+      '/api': apiProxyTarget,
     },
   },
   test: {

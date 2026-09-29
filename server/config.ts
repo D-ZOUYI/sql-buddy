@@ -13,6 +13,14 @@ const DEFAULT_PORT = 8787
 const DEFAULT_DATABASE_PATH = 'data/sql-buddy.sqlite'
 const DEFAULT_ALLOWED_ORIGIN = 'http://127.0.0.1:5173'
 
+const parseHost = (value: string | undefined): string => {
+  const host = value ?? DEFAULT_HOST
+  if (host.trim() === '') {
+    throw new Error('invalid_server_host')
+  }
+  return host
+}
+
 const parsePort = (value: string | undefined): number => {
   const port = Number(value)
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -31,11 +39,11 @@ const parseAllowedOrigin = (value: string): string => {
 }
 
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env): ServerConfig => ({
-  host: env.SQL_BUDDY_HOST ?? env.HOST ?? DEFAULT_HOST,
-  port: parsePort(env.SQL_BUDDY_PORT ?? env.PORT ?? String(DEFAULT_PORT)),
-  databasePath: resolve(env.SQL_BUDDY_DB_PATH ?? env.DATABASE_PATH ?? DEFAULT_DATABASE_PATH),
+  host: parseHost(env.SQL_BUDDY_HOST),
+  port: parsePort(env.SQL_BUDDY_PORT ?? String(DEFAULT_PORT)),
+  databasePath: resolve(env.SQL_BUDDY_DB_PATH ?? DEFAULT_DATABASE_PATH),
   allowedOrigin: parseAllowedOrigin(
-    env.SQL_BUDDY_ALLOWED_ORIGIN ?? env.ALLOWED_ORIGIN ?? DEFAULT_ALLOWED_ORIGIN,
+    env.SQL_BUDDY_ALLOWED_ORIGIN ?? DEFAULT_ALLOWED_ORIGIN,
   ),
   production: env.NODE_ENV === 'production',
 })

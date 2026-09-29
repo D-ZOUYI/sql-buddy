@@ -5,5 +5,11 @@ export default defineConfig({
     environment: 'node',
     globals: true,
     include: ['server/**/*.test.ts'],
+    coverage: {
+      provider: 'v8',
+      include: ['server/**/*.ts'],
+      exclude: ['server/**/*.test.ts'],
+      reportsDirectory: 'coverage/server',
+    },
   },
 })

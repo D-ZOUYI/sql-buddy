@@ -39,6 +39,37 @@ const toWebRequest = (request: IncomingMessage): Request => {
   return new Request(url, init)
 }
 
+const isResponseClosed = (response: ServerResponse): boolean => (
+  response.destroyed || response.writableEnded || response.closed
+)
+
+const waitForDrain = (response: ServerResponse): Promise<boolean> => {
+  if (isResponseClosed(response)) return Promise.resolve(false)
+
+  return new Promise((resolve, reject) => {
+    const cleanup = (): void => {
+      response.off('drain', onDrain)
+      response.off('close', onClose)
+      response.off('error', onError)
+    }
+    const finish = (drained: boolean): void => {
+      cleanup()
+      resolve(drained)
+    }
+    const onDrain = (): void => finish(true)
+    const onClose = (): void => finish(false)
+    const onError = (error: Error): void => {
+      cleanup()
+      reject(error)
+    }
+
+    response.once('drain', onDrain)
+    response.once('close', onClose)
+    response.once('error', onError)
+    if (isResponseClosed(response)) finish(false)
+  })
+}
+
 const writeWebResponse = async (request: IncomingMessage, response: ServerResponse, result: Response): Promise<void> => {
   response.statusCode = result.status
   result.headers.forEach((value, name) => response.setHeader(name, value))
@@ -49,16 +80,37 @@ const writeWebResponse = async (request: IncomingMessage, response: ServerRespon
   }
 
   const reader = result.body.getReader()
+  let closed = isResponseClosed(response)
+  let shouldCancel = false
+  const abortBody = (): void => {
+    closed = true
+    void reader.cancel().catch(() => undefined)
+  }
+  response.once('close', abortBody)
+  response.once('finish', abortBody)
+
   try {
-    while (true) {
+    while (!closed && !isResponseClosed(response)) {
       const chunk = await reader.read()
       if (chunk.done) break
-      response.write(chunk.value)
+      if (closed || isResponseClosed(response)) break
+      if (!response.write(chunk.value) && !(await waitForDrain(response))) {
+        closed = true
+        break
+      }
     }
+  } catch (error) {
+    shouldCancel = true
+    throw error
   } finally {
+    response.off('close', abortBody)
+    response.off('finish', abortBody)
+    if (shouldCancel || closed || isResponseClosed(response)) {
+      await reader.cancel().catch(() => undefined)
+    }
     reader.releaseLock()
   }
-  response.end()
+  if (!closed && !isResponseClosed(response)) response.end()
 }
 
 export const createNodeAdapter = (app: ApiApp): NodeRequestHandler => async (request, response) => {
