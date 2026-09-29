@@ -1,6 +1,6 @@
 import type { AddressInfo } from 'node:net'
 import { describe, expect, it } from 'vitest'
-import { createApiServer } from './index'
+import { createApiServer, createServerLifecycle } from './index'
 
 describe('createApiServer', () => {
   it('maps adapter failures to the stable internal error response', async () => {
@@ -71,5 +71,88 @@ describe('createApiServer', () => {
         server.close((error) => error ? reject(error) : resolve())
       })
     }
+  })
+})
+
+describe('server lifecycle', () => {
+  it('does not close SQLite until a pending listen is closed', () => {
+    let listening = false
+    let databaseCloseCount = 0
+    let serverCloseCount = 0
+    let closeCallback: ((error?: Error) => void) | undefined
+    const listeners = new Map<string, (...args: unknown[]) => void>()
+    const signals = new Map<string, () => void>()
+    const removedSignals: string[] = []
+    const server = {
+      get listening() {
+        return listening
+      },
+      once(event: string, listener: (...args: unknown[]) => void) {
+        listeners.set(event, listener)
+        return server
+      },
+      close(callback?: (error?: Error) => void) {
+        serverCloseCount += 1
+        closeCallback = callback
+        return server
+      },
+    }
+
+    const lifecycle = createServerLifecycle({
+      server,
+      closeDatabase: () => {
+        databaseCloseCount += 1
+      },
+      addSignalHandler: (signal, handler) => signals.set(signal, handler),
+      removeSignalHandler: (signal) => removedSignals.push(signal),
+    })
+    lifecycle.beginStart()
+
+    signals.get('SIGTERM')?.()
+    expect(serverCloseCount).toBe(0)
+    expect(databaseCloseCount).toBe(0)
+
+    listening = true
+    listeners.get('listening')?.()
+    expect(serverCloseCount).toBe(1)
+    expect(databaseCloseCount).toBe(0)
+
+    closeCallback?.()
+    expect(databaseCloseCount).toBe(1)
+    lifecycle.shutdown()
+    expect(serverCloseCount).toBe(1)
+    expect(removedSignals).toEqual(['SIGINT', 'SIGTERM'])
+  })
+
+  it('treats ERR_SERVER_NOT_RUNNING while closing as a definitive close', () => {
+    let databaseCloseCount = 0
+    let closeCallback: ((error?: Error) => void) | undefined
+    const listeners = new Map<string, (...args: unknown[]) => void>()
+    const server = {
+      listening: true,
+      once(event: string, listener: (...args: unknown[]) => void) {
+        listeners.set(event, listener)
+        return server
+      },
+      close(callback?: (error?: Error) => void) {
+        closeCallback = callback
+        return server
+      },
+    }
+    const lifecycle = createServerLifecycle({
+      server,
+      closeDatabase: () => {
+        databaseCloseCount += 1
+      },
+      addSignalHandler: () => undefined,
+      removeSignalHandler: () => undefined,
+    })
+
+    lifecycle.beginStart()
+    listeners.get('listening')?.()
+    lifecycle.shutdown()
+    const error = Object.assign(new Error('not running'), { code: 'ERR_SERVER_NOT_RUNNING' })
+    closeCallback?.(error)
+    expect(databaseCloseCount).toBe(1)
   })
 })

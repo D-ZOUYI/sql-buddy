@@ -61,6 +61,109 @@ export const createProductionResources = (config: ServerConfig): ProductionResou
   }
 }
 
+export type ServerLifecycleSignal = 'SIGINT' | 'SIGTERM'
+
+export interface ServerLifecycleTarget {
+  readonly listening: boolean
+  once(event: string, listener: (...args: any[]) => void): unknown
+  close(callback?: (error?: Error) => void): unknown
+}
+
+export interface ServerLifecycleDependencies {
+  readonly server: ServerLifecycleTarget
+  readonly closeDatabase: () => void
+  readonly addSignalHandler: (signal: ServerLifecycleSignal, handler: () => void) => void
+  readonly removeSignalHandler: (signal: ServerLifecycleSignal, handler: () => void) => void
+}
+
+export interface ServerLifecycle {
+  beginStart(): void
+  markListening(): void
+  handleListenError(error?: unknown): void
+  shutdown(): void
+}
+
+export const createServerLifecycle = (dependencies: ServerLifecycleDependencies): ServerLifecycle => {
+  type State = 'idle' | 'starting' | 'running' | 'closing' | 'closed'
+  let state: State = 'idle'
+  let shutdownRequested = false
+  let closeRequested = false
+  let databaseClosed = false
+  let signalsRemoved = false
+
+  const closeDatabase = (): void => {
+    if (databaseClosed) return
+    databaseClosed = true
+    dependencies.closeDatabase()
+  }
+
+  const removeSignals = (): void => {
+    if (signalsRemoved) return
+    signalsRemoved = true
+    dependencies.removeSignalHandler('SIGINT', shutdown)
+    dependencies.removeSignalHandler('SIGTERM', shutdown)
+  }
+
+  const finishClosed = (): void => {
+    if (state === 'closed') return
+    state = 'closed'
+    closeDatabase()
+    removeSignals()
+  }
+
+  const closeServer = (): void => {
+    if (closeRequested || state === 'closed') return
+    closeRequested = true
+    state = 'closing'
+    try {
+      dependencies.server.close(() => finishClosed())
+    } catch (error) {
+      const code = typeof error === 'object' && error !== null && 'code' in error
+        ? (error as { code?: unknown }).code
+        : undefined
+      if (code === 'ERR_SERVER_NOT_RUNNING') {
+        finishClosed()
+        return
+      }
+      finishClosed()
+    }
+  }
+
+  const markListening = (): void => {
+    if (state !== 'starting') return
+    state = 'running'
+    if (shutdownRequested) closeServer()
+  }
+
+  const handleListenError = (_error?: unknown): void => {
+    if (state === 'starting' || state === 'idle') {
+      finishClosed()
+      return
+    }
+    if (state === 'running') closeServer()
+  }
+
+  const handleServerClose = (): void => finishClosed()
+
+  function shutdown(): void {
+    shutdownRequested = true
+    if (state === 'running') closeServer()
+  }
+
+  const beginStart = (): void => {
+    if (state !== 'idle') return
+    state = 'starting'
+    dependencies.addSignalHandler('SIGINT', shutdown)
+    dependencies.addSignalHandler('SIGTERM', shutdown)
+    dependencies.server.once('listening', markListening)
+    dependencies.server.once('close', handleServerClose)
+    dependencies.server.once('error', handleListenError)
+    if (dependencies.server.listening) markListening()
+  }
+
+  return { beginStart, markListening, handleListenError, shutdown }
+}
+
 export const startServer = (): Server => {
   const config = readServerConfig()
   const resources = createProductionResources(config)
@@ -71,7 +174,6 @@ export const startServer = (): Server => {
     if (resources.database.isOpen) resources.database.close()
     throw error
   }
-  let shutdownStarted = false
   let databaseClosed = false
 
   const closeDatabase = (): void => {
@@ -79,43 +181,25 @@ export const startServer = (): Server => {
     databaseClosed = true
     if (resources.database.isOpen) resources.database.close()
   }
-  const removeSignals = (): void => {
-    process.off('SIGINT', shutdown)
-    process.off('SIGTERM', shutdown)
-  }
-  const shutdown = (): void => {
-    if (shutdownStarted) return
-    shutdownStarted = true
-    if (!server.listening) {
-      closeDatabase()
-      removeSignals()
-      return
-    }
-    server.close(() => {
-      closeDatabase()
-      removeSignals()
-    })
-  }
-
-  process.once('SIGINT', shutdown)
-  process.once('SIGTERM', shutdown)
-  server.once('close', () => {
-    closeDatabase()
-    removeSignals()
-  })
-  server.once('error', () => {
-    if (!server.listening) {
-      closeDatabase()
-      removeSignals()
-    }
+  const lifecycle = createServerLifecycle({
+    server,
+    closeDatabase,
+    addSignalHandler: (signal, handler) => process.once(signal, handler),
+    removeSignalHandler: (signal, handler) => process.off(signal, handler),
   })
   try {
+    lifecycle.beginStart()
+  } catch (error) {
+    closeDatabase()
+    throw error
+  }
+  try {
     server.listen(config.port, config.host, () => {
+      lifecycle.markListening()
       console.log(`SQL Buddy API listening on http://${config.host}:${config.port}`)
     })
   } catch (error) {
-    closeDatabase()
-    removeSignals()
+    lifecycle.handleListenError(error)
     throw error
   }
   return server

@@ -36,17 +36,24 @@ const hasJsonContentType = (request: Request): boolean => {
   return mediaType === 'application/json'
 }
 
-const declaredLength = (request: Request): number | null => {
+const declaredLength = (request: Request, limit: number): number | null => {
   const value = request.headers.get('content-length')
-  if (value === null || value.trim() === '') return null
-  if (!/^\d+$/.test(value.trim())) return null
-  const length = Number(value)
-  return Number.isSafeInteger(length) && length >= 0 ? length : null
+  if (value === null) return null
+  const digits = value.trim()
+  if (!/^\d+$/.test(digits)) throw invalidJson()
+
+  const normalized = digits.replace(/^0+/, '') || '0'
+  const limitDigits = String(Math.floor(limit))
+  if (
+    normalized.length > limitDigits.length
+    || (normalized.length === limitDigits.length && normalized > limitDigits)
+  ) throw bodyTooLarge()
+
+  return Number(normalized)
 }
 
 const readRequestText = async (request: Request, limit: number): Promise<string> => {
-  const length = declaredLength(request)
-  if (length !== null && length > limit) throw bodyTooLarge()
+  declaredLength(request, limit)
   if (request.body === null) throw invalidJson()
 
   const reader = request.body.getReader()
