@@ -13,6 +13,7 @@ import {
   markRequestTransportManaged,
   requestWasLogged,
   setRequestContext,
+  isValidRequestId,
   type RequestIdFactory,
   type RequestLogger,
 } from './request-context.js'
@@ -35,7 +36,7 @@ const defaultLogger: RequestLogger = (entry) => {
 const safeRequestId = (factory: RequestIdFactory): string => {
   try {
     const candidate = factory()
-    return typeof candidate === 'string' && candidate.length > 0 ? candidate : randomUUID()
+    return isValidRequestId(candidate) ? candidate : randomUUID()
   } catch {
     return randomUUID()
   }

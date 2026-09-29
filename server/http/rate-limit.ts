@@ -63,7 +63,6 @@ export const createRequestLimiter = (
   if (typeof now !== 'function') throw new Error('invalid_clock')
 
   const entries = new Map<RequestLimitBucket, Map<string, Map<string, Entry>>>()
-  const insertionOrder = new Map<Entry, undefined>()
   const expirationHeap: Entry[] = []
   let entryCount = 0
 
@@ -77,7 +76,6 @@ export const createRequestLimiter = (
       if (byUsername.size === 0) byIp?.delete(entry.clientIp)
       if (byIp?.size === 0) entries.delete(entry.bucket)
     }
-    insertionOrder.delete(entry)
     entryCount -= 1
   }
 
@@ -95,11 +93,6 @@ export const createRequestLimiter = (
     for (const entry of activeEntries) pushExpiry(expirationHeap, entry)
   }
 
-  const evictOldest = (): void => {
-    const first = insertionOrder.keys().next()
-    if (!first.done) removeEntry(first.value)
-  }
-
   const consume = (bucket: RequestLimitBucket, clientIp: string, usernameKey: string): boolean => {
     const current = now()
     if (!Number.isFinite(current)) throw new Error('invalid_clock_value')
@@ -108,6 +101,14 @@ export const createRequestLimiter = (
 
     const canonicalUsernameKey = usernameKey.normalize('NFKC').replace(/[A-Z]/g, (letter) => letter.toLowerCase())
     let byIp = entries.get(bucket)
+    const existing = byIp?.get(clientIp)?.get(canonicalUsernameKey)
+    if (existing !== undefined) {
+      if (existing.count >= limit) return false
+      existing.count += 1
+      return true
+    }
+
+    if (entryCount >= MAX_ENTRIES) return false
     if (byIp === undefined) {
       byIp = new Map()
       entries.set(bucket, byIp)
@@ -117,14 +118,6 @@ export const createRequestLimiter = (
       byUsername = new Map()
       byIp.set(clientIp, byUsername)
     }
-    const existing = byUsername.get(canonicalUsernameKey)
-    if (existing !== undefined) {
-      if (existing.count >= limit) return false
-      existing.count += 1
-      return true
-    }
-
-    while (entryCount >= MAX_ENTRIES) evictOldest()
     entryCount += 1
     const entry: Entry = {
       bucket,
@@ -135,7 +128,6 @@ export const createRequestLimiter = (
       active: true,
     }
     byUsername.set(canonicalUsernameKey, entry)
-    insertionOrder.set(entry, undefined)
     pushExpiry(expirationHeap, entry)
     return true
   }

@@ -76,13 +76,17 @@ describe('API security boundary', () => {
     expect(limiter.consume('login', '10.0.0.1', 'alice')).toBe(true)
   })
 
-  it('caps limiter storage and prunes every expired tuple at the window boundary', () => {
+  it('preserves active tuples at the cap and prunes them at the window boundary', () => {
     let current = 0
     const limiter = createRequestLimiter(1, 10, () => current)
-    for (let index = 0; index < 10_001; index += 1) {
+    expect(limiter.consume('login', '10.0.0.1', 'victim')).toBe(true)
+    expect(limiter.consume('login', '10.0.0.1', 'victim')).toBe(false)
+    for (let index = 0; index < 9_999; index += 1) {
       expect(limiter.consume('login', '10.0.0.1', `user-${index}`)).toBe(true)
     }
-    expect(limiter.size).toBeLessThanOrEqual(10_000)
+    expect(limiter.size).toBe(10_000)
+    expect(limiter.consume('login', '10.0.0.1', 'sprayed-user')).toBe(false)
+    expect(limiter.consume('login', '10.0.0.1', 'victim')).toBe(false)
 
     current = 10
     expect(limiter.consume('login', '10.0.0.1', 'fresh-user')).toBe(true)

@@ -1,6 +1,8 @@
-import { realpath, readFile, stat } from 'node:fs/promises'
+import { constants, type Stats } from 'node:fs'
+import { lstat, open, realpath, type FileHandle } from 'node:fs/promises'
 import { extname, isAbsolute, relative, resolve, win32 } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { Readable } from 'node:stream'
 import {
   ensureRequestContext,
   getRequestContext,
@@ -15,6 +17,7 @@ export type StaticHandler = (request: Request) => Promise<Response>
 export interface StaticHandlerOptions {
   readonly requestIdFactory?: RequestIdFactory
   readonly logger?: RequestLogger
+  readonly openFile?: (path: string, flags: number) => Promise<FileHandle>
 }
 
 const DEFAULT_LOGGER: RequestLogger = (entry) => {
@@ -95,13 +98,68 @@ const resolveRequestPath = (root: string, pathname: string): string | null => {
   return candidate
 }
 
-const safeRealPath = async (root: string, candidate: string): Promise<string | null> => {
+const OPEN_READ_ONLY = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)
+
+interface OpenedStaticFile {
+  readonly handle: FileHandle
+  readonly size: number
+}
+
+const hasFileIdentity = (metadata: Stats): boolean => (
+  Number.isFinite(metadata.dev)
+  && Number.isFinite(metadata.ino)
+  && (metadata.dev !== 0 || metadata.ino !== 0)
+)
+
+const isSameFile = (expected: Stats, actual: Stats): boolean => (
+  !hasFileIdentity(expected)
+  || !hasFileIdentity(actual)
+  || (expected.dev === actual.dev && expected.ino === actual.ino)
+)
+
+const closeFileHandle = async (handle: FileHandle): Promise<void> => {
   try {
-    const realRoot = await realpath(root)
-    const realCandidate = await realpath(candidate)
-    return isWithinRoot(realRoot, realCandidate) ? realCandidate : null
+    await handle.close()
   } catch {
-    return null
+    // The descriptor may already have been closed by the stream.
+  }
+}
+
+const openVerifiedFile = async (
+  root: string,
+  candidate: string,
+  openFile: (path: string, flags: number) => Promise<FileHandle>,
+): Promise<OpenedStaticFile | null> => {
+  const realRoot = await realpath(root)
+  const realCandidate = await realpath(candidate)
+  if (!isWithinRoot(realRoot, realCandidate)) return null
+
+  const finalMetadata = await lstat(candidate)
+  if (finalMetadata.isSymbolicLink() || !finalMetadata.isFile()) return null
+  const canonicalMetadata = await lstat(realCandidate)
+  if (!canonicalMetadata.isFile()) return null
+
+  const handle = await openFile(realCandidate, OPEN_READ_ONLY)
+  try {
+    const openedMetadata = await handle.stat()
+    if (
+      !openedMetadata.isFile()
+      || !Number.isSafeInteger(openedMetadata.size)
+      || openedMetadata.size < 0
+      || !isSameFile(canonicalMetadata, openedMetadata)
+    ) {
+      await closeFileHandle(handle)
+      return null
+    }
+    const verifiedCandidate = await realpath(candidate)
+    if (verifiedCandidate !== realCandidate || !isWithinRoot(realRoot, verifiedCandidate)) {
+      await closeFileHandle(handle)
+      return null
+    }
+    return { handle, size: openedMetadata.size }
+  } catch (error) {
+    await closeFileHandle(handle)
+    throw error
   }
 }
 
@@ -123,6 +181,32 @@ const withoutBodyForHead = (request: Request, response: Response): Response => {
     statusText: response.statusText,
     headers: response.headers,
   })
+}
+
+const streamFileBody = (handle: FileHandle, size: number): ReadableStream<Uint8Array> => {
+  if (size === 0) {
+    void closeFileHandle(handle)
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.close()
+      },
+    })
+  }
+  const stream = handle.createReadStream({
+    autoClose: false,
+    start: 0,
+    end: size - 1,
+  })
+  let closed = false
+  const close = (): void => {
+    if (closed) return
+    closed = true
+    void closeFileHandle(handle)
+  }
+  stream.once('end', close)
+  stream.once('error', close)
+  stream.once('close', close)
+  return Readable.toWeb(stream) as ReadableStream<Uint8Array>
 }
 
 const logResponse = (
@@ -151,6 +235,7 @@ export const createStaticHandler = (
 ): StaticHandler => {
   const root = resolve(rootPath)
   const logger = options.logger ?? DEFAULT_LOGGER
+  const openFile = options.openFile ?? ((path: string, flags: number): Promise<FileHandle> => open(path, flags))
   return async (request) => {
     const context = ensureRequestContext(request, options.requestIdFactory ?? randomUUID)
     const requestId = context.requestId as string
@@ -162,33 +247,35 @@ export const createStaticHandler = (
       if (candidate === null) {
         response = safeNotFound()
       } else {
-        const realCandidate = await safeRealPath(root, candidate)
-        if (realCandidate === null) {
-          response = safeNotFound()
-        } else {
-          try {
-            const metadata = await stat(realCandidate)
-            if (!metadata.isFile()) {
-              response = safeNotFound()
+        try {
+          const opened = await openVerifiedFile(root, candidate, openFile)
+          if (opened === null) {
+            response = safeNotFound()
+          } else {
+            const extension = extname(candidate).toLowerCase()
+            const headers = new Headers({
+              'content-type': MIME_TYPES[extension] ?? 'application/octet-stream',
+              'content-length': String(opened.size),
+            })
+            if (request.method === 'HEAD') {
+              await closeFileHandle(opened.handle)
+              response = new Response(null, { status: 200, headers })
             } else {
-              const content = await readFile(realCandidate)
-              const extension = extname(realCandidate).toLowerCase()
-              const headers = new Headers({
-                'content-type': MIME_TYPES[extension] ?? 'application/octet-stream',
-                'content-length': String(content.byteLength),
-              })
-              response = request.method === 'HEAD'
-                ? new Response(null, { status: 200, headers })
-                : new Response(content, { status: 200, headers })
+              try {
+                response = new Response(streamFileBody(opened.handle, opened.size), { status: 200, headers })
+              } catch {
+                await closeFileHandle(opened.handle)
+                response = safeInternal()
+              }
             }
-          } catch (error) {
-            const code = typeof error === 'object' && error !== null && 'code' in error
-              ? (error as { code?: unknown }).code
-              : undefined
-            response = code === 'ENOENT' || code === 'ENOTDIR' || code === 'EACCES' || code === 'ELOOP'
-              ? safeNotFound()
-              : safeInternal()
           }
+        } catch (error) {
+          const code = typeof error === 'object' && error !== null && 'code' in error
+            ? (error as { code?: unknown }).code
+            : undefined
+          response = code === 'ENOENT' || code === 'ENOTDIR' || code === 'EACCES' || code === 'ELOOP'
+            ? safeNotFound()
+            : safeInternal()
         }
       }
     }

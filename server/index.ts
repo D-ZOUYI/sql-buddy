@@ -33,7 +33,23 @@ const rawPathname = (request: { url?: string }): string => {
   }
 }
 
-const isApiPath = (pathname: string): boolean => pathname === '/api' || pathname.startsWith('/api/')
+const decodePathOnce = (pathname: string): string | null => {
+  try {
+    return decodeURIComponent(pathname)
+  } catch {
+    return null
+  }
+}
+
+const isApiBoundary = (pathname: string): boolean => pathname === '/api' || pathname.startsWith('/api/')
+
+export const isApiPath = (pathname: string): boolean => {
+  const decoded = decodePathOnce(pathname)
+  if (isApiBoundary(pathname) || (decoded !== null && isApiBoundary(decoded))) return true
+  if (decoded === null || !decoded.includes('%')) return false
+  const suspicious = decodePathOnce(decoded)
+  return suspicious !== null && isApiBoundary(suspicious)
+}
 
 export const createApiServer = (
   app: ApiApp = createApiApp(),

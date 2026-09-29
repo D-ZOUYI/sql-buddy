@@ -1,6 +1,6 @@
 import { createConnection } from 'node:net'
 import type { AddressInfo } from 'node:net'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createApiServer, createServerLifecycle } from './index'
@@ -141,6 +141,129 @@ describe('createApiServer', () => {
         server.close((error) => error ? reject(error) : resolve())
       })
       await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('routes encoded API boundaries to the API and never serves an encoded API file', async () => {
+    const root = await mkdtemp(join(process.cwd(), 'task7-encoded-api-'))
+    await mkdir(join(root, 'api'), { recursive: true })
+    await writeFile(join(root, 'api', 'health'), 'must-not-leak', 'utf8')
+    const server = createApiServer(async (request) => jsonResponse({
+      api: true,
+      pathname: new URL(request.url).pathname,
+    }), {
+      production: true,
+      staticRoot: root,
+    })
+
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(0, '127.0.0.1', () => resolve())
+    })
+
+    try {
+      const address = server.address() as AddressInfo
+      const base = `http://127.0.0.1:${address.port}`
+      const paths = [
+        '/api%2Fhealth',
+        '/api%2fhealth',
+        '/%61pi/health',
+        '/%61pi%2Fhealth',
+        '/%61%70%69%2fhealth',
+        '/%2561%2570%2569%252fhealth',
+      ]
+      for (const path of paths) {
+        const response = await fetch(`${base}${path}`)
+        expect(response.status).toBe(200)
+        const body = await response.text()
+        expect(body).not.toContain('must-not-leak')
+        expect(JSON.parse(body)).toMatchObject({ api: true })
+      }
+      const apiary = await fetch(`${base}/apiary`)
+      expect(apiary.status).toBe(404)
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve())
+      })
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    'bad\r\nheader',
+    '',
+    'x'.repeat(10_000),
+  ])('falls back to a safe request ID for invalid factory output %j', async (candidate) => {
+    const logs: Array<{ method: string; pathname: string; status: number; requestId: string }> = []
+    const server = createApiServer(async () => {
+      throw new Error('invalid request id test')
+    }, {
+      logger: (entry) => logs.push(entry),
+      requestIdFactory: () => candidate,
+    })
+
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(0, '127.0.0.1', () => resolve())
+    })
+
+    try {
+      const address = server.address() as AddressInfo
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/request-id`)
+      const requestId = response.headers.get('x-request-id')
+      expect(response.status).toBe(500)
+      expect(requestId).toMatch(/^[\x21-\x7e]{1,128}$/)
+      await expect(response.json()).resolves.toEqual({
+        error: {
+          code: 'internal_error',
+          message: '服务器暂时不可用',
+        },
+      })
+      expect(logs).toEqual([{
+        method: 'GET',
+        pathname: '/api/request-id',
+        status: 500,
+        requestId,
+      }])
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve())
+      })
+    }
+  })
+
+  it('falls back to a safe request ID when the factory throws', async () => {
+    const logs: Array<{ method: string; pathname: string; status: number; requestId: string }> = []
+    const server = createApiServer(async () => {
+      throw new Error('throwing request id test')
+    }, {
+      logger: (entry) => logs.push(entry),
+      requestIdFactory: () => {
+        throw new Error('factory failure')
+      },
+    })
+
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(0, '127.0.0.1', () => resolve())
+    })
+
+    try {
+      const address = server.address() as AddressInfo
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/request-id`)
+      const requestId = response.headers.get('x-request-id')
+      expect(response.status).toBe(500)
+      expect(requestId).toMatch(/^[0-9a-f-]{36}$/)
+      expect(logs).toEqual([{
+        method: 'GET',
+        pathname: '/api/request-id',
+        status: 500,
+        requestId,
+      }])
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve())
+      })
     }
   })
 })

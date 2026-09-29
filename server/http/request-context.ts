@@ -10,6 +10,15 @@ export interface RequestLogEntry {
 export type RequestLogger = (entry: RequestLogEntry) => void
 export type RequestIdFactory = () => string
 
+const MAX_REQUEST_ID_LENGTH = 128
+
+export const isValidRequestId = (value: unknown): value is string => (
+  typeof value === 'string'
+  && value.length > 0
+  && value.length <= MAX_REQUEST_ID_LENGTH
+  && /^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/u.test(value)
+)
+
 export interface RequestContext {
   clientIp: string
   rawUrl?: string
@@ -49,14 +58,14 @@ export const ensureRequestContext = (
   const createId = (): string => {
     try {
       const candidate = requestIdFactory()
-      return typeof candidate === 'string' && candidate.length > 0 ? candidate : randomUUID()
+      return isValidRequestId(candidate) ? candidate : randomUUID()
     } catch {
       return randomUUID()
     }
   }
   const current = contexts.get(request)
   if (current !== undefined) {
-    if (current.requestId === undefined) current.requestId = createId()
+    if (!isValidRequestId(current.requestId)) current.requestId = createId()
     return current
   }
   const context: RequestContext = { clientIp: 'unknown', requestId: createId() }

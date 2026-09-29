@@ -1,7 +1,8 @@
-import { mkdtemp, mkdir, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, open, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { Readable } from 'node:stream'
+import { describe, expect, it, vi } from 'vitest'
 import { createStaticHandler } from './static'
 import { setRequestRawUrl } from './request-context'
 
@@ -44,6 +45,66 @@ describe('production static handler', () => {
       .toBe('application/manifest+json; charset=utf-8')
   })
 
+  it('uses only file metadata for HEAD and closes the handle', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sql-buddy-static-'))
+    await writeFile(join(root, 'head.txt'), 'content that must not be read', 'utf8')
+    const close = vi.fn(async () => undefined)
+    const createReadStream = vi.fn(() => {
+      throw new Error('HEAD must not create a content stream')
+    })
+    const openFile = vi.fn(async () => ({
+      stat: async () => ({ isFile: () => true, size: 123 }),
+      createReadStream,
+      close,
+    }))
+    const handler = createStaticHandler(root, { openFile } as never)
+
+    const response = await handler(new Request('http://test/head.txt', { method: 'HEAD' }))
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-length')).toBe('123')
+    expect(await response.text()).toBe('')
+    expect(openFile).toHaveBeenCalledTimes(1)
+    expect(createReadStream).not.toHaveBeenCalled()
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+
+  it('streams GET content and closes the handle when the response is cancelled', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sql-buddy-static-'))
+    const content = 'streamed-content-'.repeat(100_000)
+    await writeFile(join(root, 'large.txt'), content, 'utf8')
+    const close = vi.fn(async () => undefined)
+    const stream = new Readable({ read() {} })
+    const openFile = vi.fn(async () => ({
+      stat: async () => ({ isFile: () => true, size: Buffer.byteLength(content) }),
+      createReadStream: () => stream,
+      close,
+    }))
+    const handler = createStaticHandler(root, { openFile } as never)
+
+    const response = await handler(new Request('http://test/large.txt'))
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-length')).toBe(String(Buffer.byteLength(content)))
+    expect(openFile).toHaveBeenCalledTimes(1)
+    stream.push(content)
+    stream.push(null)
+    await expect(response.text()).resolves.toBe(content)
+
+    const cancelledStream = new Readable({ read() {} })
+    const cancelledClose = vi.fn(async () => undefined)
+    const cancelledHandler = createStaticHandler(root, {
+      openFile: vi.fn(async () => ({
+        stat: async () => ({ isFile: () => true, size: 1 }),
+        createReadStream: () => cancelledStream,
+        close: cancelledClose,
+      })),
+    } as never)
+    const cancelled = await cancelledHandler(new Request('http://test/large.txt'))
+    await cancelled.body?.cancel()
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(cancelledClose).toHaveBeenCalledTimes(1)
+  })
+
   it('rejects literal and encoded backslashes even when they would resolve inside root', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sql-buddy-static-'))
     await mkdir(join(root, 'foo'))
@@ -57,6 +118,40 @@ describe('production static handler', () => {
     const encoded = new Request('http://test/foo%5Cbar.txt')
     setRequestRawUrl(encoded, 'http://test/foo%5Cbar.txt')
     expect((await handler(encoded)).status).toBe(404)
+  })
+
+  it('rejects a final symlink swap before serving outside content', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sql-buddy-static-'))
+    const outside = await mkdtemp(join(tmpdir(), 'sql-buddy-outside-'))
+    const candidate = join(root, 'race.txt')
+    const original = join(root, 'race-original.txt')
+    const secret = join(outside, 'secret.txt')
+    await writeFile(candidate, 'safe', 'utf8')
+    await writeFile(secret, 'secret', 'utf8')
+    let swapped = false
+    const handler = createStaticHandler(root, {
+      openFile: async (path: string, flags: number) => {
+        await rename(candidate, original)
+        try {
+          await symlink(secret, candidate)
+          swapped = true
+        } catch {
+          // Symlink tests are skipped on hosts where the process cannot create them.
+        }
+        return open(path, flags)
+      },
+    } as never)
+
+    try {
+      const response = await handler(new Request('http://test/race.txt'))
+      if (swapped) {
+        expect(response.status).toBe(404)
+        expect(await response.text()).not.toContain('secret')
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+      await rm(outside, { recursive: true, force: true })
+    }
   })
 
   it.each([
@@ -84,6 +179,11 @@ describe('production static handler', () => {
     await mkdir(join(root, 'assets'))
     await writeFile(join(outside, 'secret.txt'), 'secret', 'utf8')
     try {
+      await symlink(join(root, 'index.html'), join(root, 'inside-link.html'))
+    } catch {
+      // Symlink tests are skipped on hosts where the process cannot create them.
+    }
+    try {
       await symlink(join(outside, 'secret.txt'), join(root, 'escape.txt'))
     } catch {
       // Symlink tests are skipped on hosts where the process cannot create them.
@@ -93,5 +193,6 @@ describe('production static handler', () => {
     expect((await handler(new Request('http://test/missing.css'))).status).toBe(404)
     expect((await handler(new Request('http://test/', { method: 'POST' }))).status).toBe(404)
     expect((await handler(new Request('http://test/escape.txt'))).status).toBe(404)
+    expect((await handler(new Request('http://test/inside-link.html'))).status).toBe(404)
   })
 })
