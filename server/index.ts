@@ -12,34 +12,48 @@ import { createAuthService } from './auth/service.js'
 import { createAdminService } from './admin/service.js'
 import { createProgressRepository } from './db/progress.js'
 import { createProgressService } from './progress/service.js'
-import { createNodeAdapter } from './http/node-adapter.js'
+import { createNodeAdapter, type NodeAdapterOptions } from './http/node-adapter.js'
+import { createStaticHandler } from './http/static.js'
+import type { RequestIdFactory, RequestLogger } from './http/request-context.js'
 
-const internalError = (): Response => new Response(JSON.stringify({
-  error: {
-    code: 'internal_error',
-    message: '服务器暂时不可用',
-  },
-}), {
-  status: 500,
-  headers: {
-    'content-type': 'application/json; charset=utf-8',
-  },
-})
+export interface ApiServerOptions extends NodeAdapterOptions {
+  readonly production?: boolean
+  readonly staticRoot?: string
+  readonly logger?: RequestLogger
+  readonly requestIdFactory?: RequestIdFactory
+}
 
-export const createApiServer = (app: ApiApp = createApiApp()): Server => {
-  const handleRequest = createNodeAdapter(app)
+const rawPathname = (request: { url?: string }): string => {
+  const raw = request.url ?? '/'
+  if (raw.startsWith('/')) return raw.split('?', 1)[0] ?? '/'
+  try {
+    return new URL(raw).pathname
+  } catch {
+    return '/'
+  }
+}
+
+const isApiPath = (pathname: string): boolean => pathname === '/api' || pathname.startsWith('/api/')
+
+export const createApiServer = (
+  app: ApiApp = createApiApp(),
+  options: ApiServerOptions = {},
+): Server => {
+  const adapterOptions: NodeAdapterOptions = {
+    logger: options.logger,
+    requestIdFactory: options.requestIdFactory,
+  }
+  const handleApiRequest = createNodeAdapter(app, adapterOptions)
+  const staticHandler = options.production
+    ? createStaticHandler(options.staticRoot ?? resolve('dist'), adapterOptions)
+    : null
+  const handleStaticRequest = staticHandler === null ? null : createNodeAdapter(staticHandler, adapterOptions)
   return createServer((request, response) => {
-    void handleRequest(request, response).catch(async () => {
-      if (response.headersSent) {
-        response.destroy()
-        return
-      }
-      for (const name of response.getHeaderNames()) response.removeHeader(name)
-      const error = internalError()
-      response.statusCode = error.status
-      error.headers.forEach((value, name) => response.setHeader(name, value))
-      response.end(await error.text())
-    })
+    const pathname = rawPathname(request)
+    const handler = staticHandler !== null && handleStaticRequest !== null && !isApiPath(pathname)
+      ? handleStaticRequest
+      : handleApiRequest
+    void handler(request, response)
   })
 }
 
@@ -179,7 +193,10 @@ export const startServer = (): Server => {
   const resources = createProductionResources(config)
   let server: Server
   try {
-    server = createApiServer(resources.app)
+    server = createApiServer(resources.app, {
+      production: config.production,
+      staticRoot: resolve('dist'),
+    })
   } catch (error) {
     if (resources.database.isOpen) resources.database.close()
     throw error

@@ -13,6 +13,8 @@ import { createAdminService, type AdminService } from '../admin/service.js'
 import { createProgressRepository, type ProgressRepository } from '../db/progress.js'
 import { createProgressService, type ProgressService } from '../progress/service.js'
 import type { UserStatus } from '../db/types.js'
+import { createRequestLimiter, type RequestLimiter } from '../http/rate-limit.js'
+import { getRequestContext, setRequestClientIp } from '../http/request-context.js'
 
 export interface TestClock extends AuthClock {
   set(value: string | Date): void
@@ -45,6 +47,7 @@ export interface TestApp {
   readonly users: UserRepository
   readonly sessions: SessionRepository
   readonly audit: AuditRepository
+  readonly limiter: RequestLimiter
   readonly clock: TestClock
   adminUser?: PublicUser
   adminCookie?: string
@@ -62,6 +65,15 @@ export interface TestApp {
   seedRejectedUser(input?: Omit<SeedUserInput, 'status'>): Promise<TestSession & { readonly password: string }>
   seedSuspendedUser(input?: Omit<SeedUserInput, 'status'>): Promise<TestSession & { readonly password: string }>
   close(): void
+}
+
+export interface TestAppOptions extends Partial<ServerConfig> {
+  readonly loginLimit?: number
+  readonly registerLimit?: number
+  readonly limiter?: RequestLimiter
+  readonly limiterWindowMs?: number
+  readonly limiterNow?: () => number
+  readonly clientIp?: string
 }
 
 export interface TestSession extends PublicUser {
@@ -96,17 +108,26 @@ const readSession = async (response: Response): Promise<TestSession> => {
   }
 }
 
-export const createTestApp = (overrides: Partial<ServerConfig> = {}): TestApp => {
+export const createTestApp = (overrides: TestAppOptions = {}): TestApp => {
   const database = openDatabase(':memory:')
   try {
     migrateDatabase(database)
+    const {
+      loginLimit,
+      registerLimit,
+      limiter: providedLimiter,
+      limiterWindowMs = 15 * 60 * 1000,
+      limiterNow,
+      clientIp = 'test-client',
+      ...configOverrides
+    } = overrides
     const config: ServerConfig = {
       host: '127.0.0.1',
       port: 8787,
       databasePath: ':memory:',
       allowedOrigin: 'http://test.local',
       production: false,
-      ...overrides,
+      ...configOverrides,
     }
     const users = createUserRepository(database)
     const sessions = createSessionRepository(database)
@@ -116,7 +137,29 @@ export const createTestApp = (overrides: Partial<ServerConfig> = {}): TestApp =>
     const admin = createAdminService({ database, users, audit, clock })
     const progressRepository = createProgressRepository(database)
     const progress = createProgressService({ database, progress: progressRepository, users, clock })
-    const app = createApiApp({ config, auth, admin, progress })
+    const defaultLimiter = createRequestLimiter(
+      loginLimit ?? 10,
+      limiterWindowMs,
+      limiterNow ?? (() => clock.now().getTime()),
+    )
+    const registerLimiter = registerLimit === undefined ? null : createRequestLimiter(
+      registerLimit,
+      limiterWindowMs,
+      limiterNow ?? (() => clock.now().getTime()),
+    )
+    const limiter = providedLimiter ?? (registerLimit === undefined
+      ? defaultLimiter
+      : {
+          consume(bucket: 'login' | 'register', ip: string, usernameKey: string): boolean {
+            if (bucket === 'login') return defaultLimiter.consume(bucket, ip, usernameKey)
+            return registerLimiter?.consume(bucket, ip, usernameKey) ?? false
+          },
+        })
+    const apiApp = createApiApp({ config, auth, admin, progress, limiter })
+    const app: ApiApp = async (request) => {
+      if (getRequestContext(request) === undefined) setRequestClientIp(request, clientIp)
+      return apiApp(request)
+    }
     let closed = false
     let fixture: TestApp
     const register = async (input: Partial<{
@@ -229,6 +272,7 @@ export const createTestApp = (overrides: Partial<ServerConfig> = {}): TestApp =>
       users,
       sessions,
       audit,
+      limiter,
       clock,
       register,
       loginCookie,

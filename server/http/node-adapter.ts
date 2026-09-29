@@ -1,12 +1,52 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import type { ApiApp } from '../app.js'
 import {
   markNodeRequestBody,
   requestBodyNeedsTransportCleanup,
 } from './json.js'
+import {
+  ensureRequestContext,
+  getRequestContext,
+  markRequestLogged,
+  requestWasLogged,
+  setRequestContext,
+  type RequestIdFactory,
+  type RequestLogger,
+} from './request-context.js'
 
 export type NodeRequestHandler = (request: IncomingMessage, response: ServerResponse) => Promise<void>
+
+export interface NodeAdapterOptions {
+  readonly requestIdFactory?: RequestIdFactory
+  readonly logger?: RequestLogger
+}
+
+const defaultLogger: RequestLogger = (entry) => {
+  try {
+    console.log(JSON.stringify(entry))
+  } catch {
+    // Logging must never affect delivery.
+  }
+}
+
+const safeRequestId = (factory: RequestIdFactory): string => {
+  try {
+    const candidate = factory()
+    return typeof candidate === 'string' && candidate.length > 0 ? candidate : randomUUID()
+  } catch {
+    return randomUUID()
+  }
+}
+
+const requestPathname = (request: Request): string => {
+  try {
+    return new URL(request.url).pathname
+  } catch {
+    return '/'
+  }
+}
 
 const requestHeaders = (request: IncomingMessage): Headers => {
   const headers = new Headers()
@@ -30,17 +70,24 @@ const toWebRequest = (request: IncomingMessage): Request => {
   const method = request.method ?? 'GET'
   const headers = requestHeaders(request)
 
+  let webRequest: Request
   if (method === 'GET' || method === 'HEAD') {
-    return new Request(url, { method, headers })
+    webRequest = new Request(url, { method, headers })
+  } else {
+    const init: RequestInit & { duplex: 'half' } = {
+      method,
+      headers,
+      body: Readable.toWeb(request) as ReadableStream<Uint8Array>,
+      duplex: 'half',
+    }
+    webRequest = markNodeRequestBody(new Request(url, init))
   }
 
-  const init: RequestInit & { duplex: 'half' } = {
-    method,
-    headers,
-    body: Readable.toWeb(request) as ReadableStream<Uint8Array>,
-    duplex: 'half',
-  }
-  return markNodeRequestBody(new Request(url, init))
+  setRequestContext(webRequest, {
+    clientIp: request.socket?.remoteAddress ?? 'unknown',
+    rawUrl: request.url ?? '/',
+  })
+  return webRequest
 }
 
 const isResponseClosed = (response: ServerResponse): boolean => (
@@ -236,22 +283,93 @@ const writeWebResponse = async (
   if (!closed && !isResponseClosed(response)) response.end()
 }
 
-export const createNodeAdapter = (app: ApiApp): NodeRequestHandler => async (request, response) => {
-  const webRequest = toWebRequest(request)
-  const webResponse = await app(webRequest)
-  await writeWebResponse(
-    request,
-    webRequest,
-    response,
-    webResponse,
-    requestBodyNeedsTransportCleanup(webRequest),
-  )
+const setResponseRequestId = (result: Response, requestId: string): Response => {
+  try {
+    result.headers.set('x-request-id', requestId)
+    return result
+  } catch {
+    const headers = new Headers(result.headers)
+    headers.set('x-request-id', requestId)
+    return new Response(result.body, {
+      status: result.status,
+      statusText: result.statusText,
+      headers,
+    })
+  }
+}
+
+const logResponse = (
+  request: Request,
+  result: Response,
+  requestId: string,
+  logger: RequestLogger,
+): void => {
+  if (requestWasLogged(request)) return
+  try {
+    logger({ method: request.method, pathname: requestPathname(request), status: result.status, requestId })
+  } catch {
+    // Logging must never affect delivery.
+  }
+  markRequestLogged(request)
+}
+
+const internalError = (requestId: string): Response => new Response(JSON.stringify({
+  error: { code: 'internal_error', message: '服务器暂时不可用' },
+}), {
+  status: 500,
+  headers: {
+    'content-type': 'application/json; charset=utf-8',
+    'x-request-id': requestId,
+  },
+})
+
+export const createNodeAdapter = (app: ApiApp, options: NodeAdapterOptions = {}): NodeRequestHandler => async (request, response) => {
+  const logger = options.logger ?? defaultLogger
+  const requestIdFactory = options.requestIdFactory ?? randomUUID
+  let webRequest: Request | undefined
+  try {
+    webRequest = toWebRequest(request)
+    const webResponse = setResponseRequestId(
+      await app(webRequest),
+      ensureRequestContext(webRequest, requestIdFactory).requestId as string,
+    )
+    logResponse(webRequest, webResponse, getRequestContext(webRequest)?.requestId as string, logger)
+    await writeWebResponse(
+      request,
+      webRequest,
+      response,
+      webResponse,
+      requestBodyNeedsTransportCleanup(webRequest),
+    )
+  } catch (error) {
+    if (response.headersSent) {
+      response.destroy()
+      return
+    }
+    const requestId = webRequest === undefined
+      ? safeRequestId(requestIdFactory)
+      : (ensureRequestContext(webRequest, requestIdFactory).requestId as string)
+    for (const name of response.getHeaderNames()) response.removeHeader(name)
+    const fallback = internalError(requestId)
+    response.statusCode = fallback.status
+    fallback.headers.forEach((value, name) => response.setHeader(name, value))
+    if (webRequest !== undefined && !requestWasLogged(webRequest)) {
+      try {
+        logger({ method: webRequest.method, pathname: requestPathname(webRequest), status: 500, requestId })
+      } catch {
+        // Logging must never affect delivery.
+      }
+      markRequestLogged(webRequest)
+    }
+    response.end(await fallback.text())
+  }
 }
 
 export const handleNodeRequest = async (
   app: ApiApp,
   request: IncomingMessage,
   response: ServerResponse,
-): Promise<void> => createNodeAdapter(app)(request, response)
+  options?: NodeAdapterOptions,
+): Promise<void> => createNodeAdapter(app, options)(request, response)
 
 export const adaptNodeRequest = createNodeAdapter

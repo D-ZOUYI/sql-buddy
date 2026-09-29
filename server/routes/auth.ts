@@ -1,6 +1,7 @@
 import type { ServerConfig } from '../config.js'
 import type { AuthService } from '../auth/service.js'
 import { AuthDomainError, isAuthDomainError } from '../auth/service.js'
+import { normalizeUsername } from '../auth/username.js'
 import { clearSessionCookie, parseSessionCookie, serializeSessionCookie } from '../http/cookies.js'
 import {
   JsonRequestError,
@@ -8,10 +9,13 @@ import {
   noContentResponse,
   parseJsonObject,
 } from '../http/json.js'
+import type { RequestLimiter } from '../http/rate-limit.js'
 
 export interface AuthRouteDependencies {
   readonly config: ServerConfig
   readonly auth: AuthService
+  readonly limiter?: RequestLimiter
+  readonly clientIp?: string
 }
 
 const internalError = (): Response => jsonResponse({
@@ -55,6 +59,18 @@ const sessionCookieHeaders = (config: ServerConfig, token: string): Headers => {
   return headers
 }
 
+const usernameKeyForLimit = (value: unknown): string => {
+  try {
+    return normalizeUsername(value as string).key
+  } catch {
+    return '__invalid_username__'
+  }
+}
+
+const rateLimited = (): Response => jsonResponse({
+  error: { code: 'rate_limited', message: '请求过于频繁，请稍后再试' },
+}, 429)
+
 export const handleAuthRoute = async (
   request: Request,
   dependencies: AuthRouteDependencies,
@@ -65,6 +81,11 @@ export const handleAuthRoute = async (
   try {
     if (request.method === 'POST' && path === '/api/auth/register') {
       const body = await parseJsonObject(request)
+      if (dependencies.limiter !== undefined && !dependencies.limiter.consume(
+        'register',
+        dependencies.clientIp ?? 'unknown',
+        usernameKeyForLimit(body.username),
+      )) return rateLimited()
       const result = await dependencies.auth.register({
         username: body.username as string,
         password: body.password as string,
@@ -76,6 +97,11 @@ export const handleAuthRoute = async (
 
     if (request.method === 'POST' && path === '/api/auth/login') {
       const body = await parseJsonObject(request)
+      if (dependencies.limiter !== undefined && !dependencies.limiter.consume(
+        'login',
+        dependencies.clientIp ?? 'unknown',
+        usernameKeyForLimit(body.username),
+      )) return rateLimited()
       const result = await dependencies.auth.login({
         username: body.username as string,
         password: body.password as string,

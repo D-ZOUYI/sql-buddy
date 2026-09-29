@@ -9,7 +9,7 @@ afterEach(() => {
 })
 
 const cookieRequest = (path: string, method: string, cookie: string, body?: unknown): Request => {
-  const headers = new Headers({ cookie })
+  const headers = new Headers({ cookie, origin: 'http://test.local' })
   if (body !== undefined) headers.set('content-type', 'application/json')
   return new Request(`http://test${path}`, {
     method,
@@ -260,7 +260,7 @@ describe('progress routes', () => {
 
     const oversizedBody = new Request('http://test/api/progress', {
       method: 'PUT',
-      headers: { cookie: user.cookie, 'content-type': 'application/json' },
+      headers: { cookie: user.cookie, origin: fixture.config.allowedOrigin, 'content-type': 'application/json' },
       body: 'x'.repeat(1_100_001),
     })
     const bodyTooLarge = await fixture.app(oversizedBody)
@@ -335,7 +335,7 @@ describe('progress routes', () => {
     const approved = await fixture.seedUser({ username: 'RouteInput', status: 'approved' })
     const malformed = new Request('http://test/api/progress', {
       method: 'PUT',
-      headers: { cookie: approved.cookie, 'content-type': 'application/json' },
+      headers: { cookie: approved.cookie, origin: fixture.config.allowedOrigin, 'content-type': 'application/json' },
       body: '{',
     })
     const response = await fixture.app(malformed)

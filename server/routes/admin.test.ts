@@ -4,7 +4,7 @@ import { createTestApp, jsonRequest } from '../test/create-test-app'
 const readCookie = (response: Response): string => response.headers.get('set-cookie') ?? ''
 
 const cookieRequest = (path: string, method: string, cookie: string, body?: unknown): Request => {
-  const headers = new Headers({ cookie })
+  const headers = new Headers({ cookie, origin: 'http://test.local' })
   if (body !== undefined) headers.set('content-type', 'application/json')
   return new Request(`http://test${path}`, {
     method,
