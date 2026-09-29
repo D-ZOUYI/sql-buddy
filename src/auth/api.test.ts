@@ -1,0 +1,24 @@
+import { describe, expect, it, vi } from 'vitest'
+import { createAuthApi } from './api'
+import type { AccountUser } from './types'
+
+const user: AccountUser = { id: 'u1', username: 'SQL学员', role: 'learner', status: 'approved', applicationReason: '学习', rejectionReason: null }
+
+describe('auth api', () => {
+  it('uses exact endpoint methods and JSON bodies while validating envelopes', async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce({ user, expiresAt: '2026-10-01T00:00:00.000Z' })
+      .mockResolvedValueOnce({ user, expiresAt: '2026-10-01T00:00:00.000Z' })
+      .mockResolvedValueOnce({ user })
+      .mockResolvedValueOnce(null)
+    const api = createAuthApi({ request } as never)
+    await expect(api.register({ username: 'SQL学员', password: 'password', confirmPassword: 'password', reason: '学习' })).resolves.toEqual({ user, expiresAt: '2026-10-01T00:00:00.000Z' })
+    await api.login({ username: 'SQL学员', password: 'password' })
+    await api.resubmit('新理由')
+    await api.logout()
+    expect(request).toHaveBeenNthCalledWith(1, '/api/auth/register', expect.objectContaining({ method: 'POST', body: JSON.stringify({ username: 'SQL学员', password: 'password', confirmPassword: 'password', reason: '学习' }) }))
+    expect(request).toHaveBeenNthCalledWith(2, '/api/auth/login', expect.objectContaining({ method: 'POST', body: JSON.stringify({ username: 'SQL学员', password: 'password' }) }))
+    expect(request).toHaveBeenNthCalledWith(3, '/api/auth/application', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ reason: '新理由' }) }))
+    expect(request).toHaveBeenNthCalledWith(4, '/api/auth/logout', expect.objectContaining({ method: 'POST' }))
+  })
+})

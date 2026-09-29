@@ -1,0 +1,170 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { AuthProvider, useAuth } from './AuthProvider'
+import { ACCOUNT_CACHE_KEY, type AccountUser } from './types'
+
+const user: AccountUser = { id: 'u1', username: 'SQL学员', role: 'learner', status: 'approved', applicationReason: '学习', rejectionReason: null }
+const rejected: AccountUser = { ...user, status: 'rejected', rejectionReason: '资料不足' }
+const suspended: AccountUser = { ...user, status: 'suspended', rejectionReason: '暂停核查' }
+const future = '2099-01-01T00:00:00.000Z'
+
+const Probe = () => {
+  const auth = useAuth()
+  return <>
+    <output data-testid="kind">{auth.state.kind}</output>
+    <output data-testid="status">{auth.state.kind === 'authenticated' ? auth.state.user.status : ''}</output>
+    <output data-testid="offline">{auth.state.kind === 'authenticated' ? String(auth.state.offline) : ''}</output>
+    <output data-testid="pending">{String(auth.pending)}</output>
+    <output data-testid="error">{auth.error ?? ''}</output>
+    <button onClick={() => void auth.actions.register({ username: 'new', password: 'secret', confirmPassword: 'secret', reason: '申请' })}>register</button>
+    <button onClick={() => void auth.actions.login({ username: 'new', password: 'secret' })}>login</button>
+    <button onClick={() => void auth.actions.resubmit('补充理由')}>resubmit</button>
+    <button onClick={() => void auth.actions.logout()}>logout</button>
+    <button onClick={() => void auth.actions.refresh()}>refresh</button>
+  </>
+}
+
+const fakeClient = (overrides: Record<string, unknown> = {}) => ({
+  session: vi.fn().mockResolvedValue({ user, expiresAt: future }),
+  register: vi.fn().mockResolvedValue({ user, expiresAt: future }),
+  login: vi.fn().mockResolvedValue({ user, expiresAt: future }),
+  logout: vi.fn().mockResolvedValue(undefined),
+  resubmit: vi.fn().mockResolvedValue(user),
+  ...overrides,
+})
+
+const seedCache = (value: unknown) => window.localStorage.setItem(ACCOUNT_CACHE_KEY, JSON.stringify(value))
+
+describe('AuthProvider', () => {
+  it('starts loading and restores an authenticated session', async () => {
+    const client = { session: vi.fn().mockResolvedValue({ user, expiresAt: '2099-01-01T00:00:00.000Z' }) }
+    render(<AuthProvider client={client as never}><Probe /></AuthProvider>)
+    expect(screen.getByTestId('kind')).toHaveTextContent('loading')
+    expect(await screen.findByTestId('kind')).toHaveTextContent('authenticated')
+  })
+
+  it('restores a signed-out session and removes an old cache', async () => {
+    seedCache({ user, expiresAt: future })
+    const client = fakeClient({ session: vi.fn().mockResolvedValue({ user: null, expiresAt: null }) })
+    render(<AuthProvider client={client as never}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('signed-out'))
+    expect(window.localStorage.getItem(ACCOUNT_CACHE_KEY)).toBeNull()
+  })
+
+  it('updates and persists only the public session envelope for mutations', async () => {
+    const client = fakeClient({
+      register: vi.fn().mockResolvedValue({ user: { ...user, username: 'new' }, expiresAt: future }),
+      login: vi.fn().mockResolvedValue({ user, expiresAt: future }),
+      resubmit: vi.fn().mockResolvedValue(rejected),
+    })
+    const ui = userEvent.setup()
+    render(<AuthProvider client={client as never}><Probe /></AuthProvider>)
+    await screen.findByTestId('kind')
+    await ui.click(screen.getByRole('button', { name: 'register' }))
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('authenticated'))
+    await ui.click(screen.getByRole('button', { name: 'login' }))
+    await ui.click(screen.getByRole('button', { name: 'resubmit' }))
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('rejected'))
+    const saved = JSON.parse(window.localStorage.getItem(ACCOUNT_CACHE_KEY) ?? '{}')
+    expect(saved).toEqual({ user: rejected, expiresAt: future })
+    expect(JSON.stringify(saved)).not.toContain('secret')
+  })
+
+  it('clears state and calls cleanup once after successful or failed logout', async () => {
+    const cleanup = vi.fn()
+    const client = fakeClient({ logout: vi.fn().mockRejectedValue(new TypeError('offline')) })
+    const ui = userEvent.setup()
+    render(<AuthProvider client={client as never} onSessionCleared={cleanup}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('authenticated'))
+    await ui.click(screen.getByRole('button', { name: 'logout' }))
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('signed-out'))
+    expect(cleanup).toHaveBeenCalledTimes(1)
+    expect(cleanup).toHaveBeenCalledWith('u1')
+    expect(window.localStorage.getItem(ACCOUNT_CACHE_KEY)).toBeNull()
+  })
+
+  it('uses strict unexpired cache only for a TypeError network bootstrap failure', async () => {
+    seedCache({ user, expiresAt: '2026-10-01T00:00:00.000Z' })
+    const client = fakeClient({ session: vi.fn().mockRejectedValue(new TypeError('Failed to fetch')) })
+    render(<AuthProvider client={client as never} now={() => new Date('2026-09-28T00:00:00.000Z')}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('offline')).toHaveTextContent('true'))
+  })
+
+  it.each([
+    ['api error', new Error('server 500')],
+    ['malformed response', { user, expiresAt: 'not-a-date' }],
+  ])('does not authenticate from cache after %s', async (_label, failure) => {
+    seedCache({ user, expiresAt: '2026-10-01T00:00:00.000Z' })
+    const client = fakeClient({ session: vi.fn().mockRejectedValue(failure instanceof Error ? failure : failure) })
+    render(<AuthProvider client={client as never} now={() => new Date('2026-09-28T00:00:00.000Z')}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('unavailable'))
+    expect(screen.getByTestId('offline')).toHaveTextContent('')
+  })
+
+  it('expires the authenticated session and invokes cleanup', async () => {
+    vi.useFakeTimers()
+    try {
+      const cleanup = vi.fn()
+      const now = new Date('2026-09-28T00:00:00.000Z')
+      const client = fakeClient({ session: vi.fn().mockResolvedValue({ user, expiresAt: '2026-09-28T00:00:01.000Z' }) })
+      render(<AuthProvider client={client as never} now={() => now} onSessionCleared={cleanup}><Probe /></AuthProvider>)
+      await act(async () => { await Promise.resolve() })
+      await act(async () => { await Promise.resolve() })
+      expect(screen.getByTestId('kind')).toHaveTextContent('authenticated')
+      await act(async () => { vi.advanceTimersByTime(1001) })
+      expect(screen.getByTestId('kind')).toHaveTextContent('signed-out')
+      expect(cleanup).toHaveBeenCalledWith('u1')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('refreshes when returning online from an offline cache', async () => {
+    seedCache({ user, expiresAt: '2026-10-01T00:00:00.000Z' })
+    const session = vi.fn()
+      .mockRejectedValueOnce(new TypeError('offline'))
+      .mockResolvedValueOnce({ user: suspended, expiresAt: '2026-10-01T00:00:00.000Z' })
+    const client = fakeClient({ session })
+    render(<AuthProvider client={client as never} now={() => new Date('2026-09-28T00:00:00.000Z')}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('offline')).toHaveTextContent('true'))
+    act(() => window.dispatchEvent(new Event('online')))
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('suspended'))
+    expect(screen.getByTestId('offline')).toHaveTextContent('false')
+  })
+
+  it('handles transport invalidation and refreshes account status', async () => {
+    let listener: ((code: 'unauthorized' | 'account_not_approved') => void) | undefined
+    const transport = { request: vi.fn(), onAuthInvalidated: vi.fn((fn) => { listener = fn; return () => undefined }) }
+    const session = vi.fn()
+      .mockResolvedValueOnce({ user, expiresAt: future })
+      .mockResolvedValueOnce({ user: suspended, expiresAt: future })
+    const client = fakeClient({ session })
+    render(<AuthProvider client={client as never} transport={transport as never}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('approved'))
+    act(() => listener?.('account_not_approved'))
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('suspended'))
+    act(() => listener?.('unauthorized'))
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('signed-out'))
+  })
+
+  it('does not publish stale bootstrap results after a newer login and is safe to unmount', async () => {
+    let resolveSession!: (value: unknown) => void
+    const session = new Promise((resolve) => { resolveSession = resolve })
+    const client = fakeClient({
+      session: vi.fn().mockReturnValue(session),
+      login: vi.fn().mockResolvedValue({ user, expiresAt: future }),
+    })
+    const ui = userEvent.setup()
+    const view = render(<AuthProvider client={client as never}><Probe /></AuthProvider>)
+    // Loading content can still call an injected action in a unit test; login
+    // must supersede the in-flight bootstrap response.
+    await ui.click(screen.getByRole('button', { name: 'login' }))
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('authenticated'))
+    resolveSession({ user: { ...user, status: 'rejected' }, expiresAt: future })
+    await act(async () => { await Promise.resolve() })
+    expect(screen.getByTestId('status')).toHaveTextContent('approved')
+    view.unmount()
+    resolveSession({ user, expiresAt: future })
+  })
+})
