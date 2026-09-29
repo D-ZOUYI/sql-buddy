@@ -224,11 +224,15 @@ export const AuthProvider = ({
   const clearCurrent = useCallback((notify = true) => {
     const previousKey = sessionKeyRef.current
     const previousId = currentUserRef.current?.id ?? null
+    const hadAuthenticatedSession = previousKey !== null
+      || previousId !== null
+      || stateRef.current.kind === 'authenticated'
     sessionKeyRef.current = null
     currentUserRef.current = null
     clearCache()
     mutationGenerationRef.current += 1
     publish({ kind: 'signed-out' })
+    if (hadAuthenticatedSession && mountedRef.current) setError(null)
     if (notify) notifyCleared(previousKey, previousId)
   }, [clearCache, notifyCleared, publish])
 

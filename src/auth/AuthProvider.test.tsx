@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { createApiTransport, NetworkError } from '../api/client'
+import { ApiError, createApiTransport, NetworkError } from '../api/client'
 import { AuthOperationSupersededError, AuthProvider, useAuth } from './AuthProvider'
 import { ACCOUNT_CACHE_KEY, type AccountUser } from './types'
 
@@ -466,6 +466,37 @@ describe('AuthProvider', () => {
     await ui.click(screen.getByRole('button', { name: 'resubmit' }))
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('rejected'))
     expect(screen.getByTestId('offline')).toHaveTextContent('false')
+  })
+
+  it('clears a previous resubmit error when expiry signs the account out', async () => {
+    vi.useFakeTimers()
+    try {
+      const now = new Date('2026-09-28T00:00:00.000Z')
+      const failure = new ApiError(422, 'resubmit_failed', '申请暂时无法提交')
+      const client = fakeClient({
+        session: vi.fn().mockResolvedValue({ user: rejected, expiresAt: '2026-09-28T00:00:01.000Z' }),
+        resubmit: vi.fn().mockRejectedValue(failure),
+      })
+      let invokeResubmit!: () => Promise<AccountUser>
+      const Capture = () => {
+        const auth = useAuth()
+        invokeResubmit = () => auth.actions.resubmit('补充理由')
+        return <Probe />
+      }
+      render(<AuthProvider client={client as never} now={() => now}><Capture /></AuthProvider>)
+      await act(async () => { await Promise.resolve() })
+      await act(async () => { await Promise.resolve() })
+      expect(screen.getByTestId('kind')).toHaveTextContent('authenticated')
+
+      await act(async () => { await expect(invokeResubmit()).rejects.toBe(failure) })
+      expect(screen.getByTestId('error')).toHaveTextContent('申请暂时无法提交')
+
+      await act(async () => { vi.advanceTimersByTime(1001) })
+      expect(screen.getByTestId('kind')).toHaveTextContent('signed-out')
+      expect(screen.getByTestId('error')).toBeEmptyDOMElement()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('rejects superseded and unmounted mutation promises with a dedicated cancellation error', async () => {
