@@ -10,6 +10,8 @@ import { createSessionRepository } from './db/sessions.js'
 import { createAuditRepository } from './db/audit.js'
 import { createAuthService } from './auth/service.js'
 import { createAdminService } from './admin/service.js'
+import { createProgressRepository } from './db/progress.js'
+import { createProgressService } from './progress/service.js'
 import { createNodeAdapter } from './http/node-adapter.js'
 
 const internalError = (): Response => new Response(JSON.stringify({
@@ -56,7 +58,13 @@ export const createProductionResources = (config: ServerConfig): ProductionResou
     const clock = { now: (): Date => new Date() }
     const auth = createAuthService({ database, users, sessions, audit, clock })
     const admin = createAdminService({ database, users, audit, clock })
-    return { app: createApiApp({ config, auth, admin }), database }
+    const progress = createProgressService({
+      database,
+      progress: createProgressRepository(database),
+      users,
+      clock,
+    })
+    return { app: createApiApp({ config, auth, admin, progress }), database }
   } catch (error) {
     if (database.isOpen) database.close()
     throw error

@@ -10,6 +10,8 @@ import { createAuthService, type AuthClock, type AuthService, type PublicUser } 
 import { hashPassword } from '../auth/password.js'
 import { normalizeUsername } from '../auth/username.js'
 import { createAdminService, type AdminService } from '../admin/service.js'
+import { createProgressRepository, type ProgressRepository } from '../db/progress.js'
+import { createProgressService, type ProgressService } from '../progress/service.js'
 import type { UserStatus } from '../db/types.js'
 
 export interface TestClock extends AuthClock {
@@ -38,6 +40,8 @@ export interface TestApp {
   readonly config: ServerConfig
   readonly auth: AuthService
   readonly admin: AdminService
+  readonly progress: ProgressService
+  readonly progressRepository: ProgressRepository
   readonly users: UserRepository
   readonly sessions: SessionRepository
   readonly audit: AuditRepository
@@ -52,6 +56,11 @@ export interface TestApp {
   }>): Promise<TestSession>
   loginCookie(input: { username: string; password: string } | string, password?: string): Promise<string>
   seedAdmin(input?: SeedAdminInput): Promise<TestSession & { readonly password: string }>
+  seedUser(input?: SeedUserInput): Promise<TestSession & { readonly password: string }>
+  seedApprovedUser(input?: Omit<SeedUserInput, 'status'>): Promise<TestSession & { readonly password: string }>
+  seedPendingUser(input?: Omit<SeedUserInput, 'status'>): Promise<TestSession & { readonly password: string }>
+  seedRejectedUser(input?: Omit<SeedUserInput, 'status'>): Promise<TestSession & { readonly password: string }>
+  seedSuspendedUser(input?: Omit<SeedUserInput, 'status'>): Promise<TestSession & { readonly password: string }>
   close(): void
 }
 
@@ -66,6 +75,14 @@ export interface SeedAdminInput {
   readonly password?: string
   readonly reason?: string
   readonly status?: UserStatus
+}
+
+export interface SeedUserInput {
+  readonly username?: string
+  readonly password?: string
+  readonly reason?: string
+  readonly status?: UserStatus
+  readonly role?: 'learner' | 'admin'
 }
 
 const readSession = async (response: Response): Promise<TestSession> => {
@@ -97,7 +114,9 @@ export const createTestApp = (overrides: Partial<ServerConfig> = {}): TestApp =>
     const clock = createClock('2026-09-28T08:00:00.000Z')
     const auth = createAuthService({ database, users, sessions, audit, clock })
     const admin = createAdminService({ database, users, audit, clock })
-    const app = createApiApp({ config, auth, admin })
+    const progressRepository = createProgressRepository(database)
+    const progress = createProgressService({ database, progress: progressRepository, users, clock })
+    const app = createApiApp({ config, auth, admin, progress })
     let closed = false
     let fixture: TestApp
     const register = async (input: Partial<{
@@ -125,14 +144,15 @@ export const createTestApp = (overrides: Partial<ServerConfig> = {}): TestApp =>
       const session = await readSession(response)
       return session.cookie
     }
-    const seedAdmin = async (input: SeedAdminInput = {}): Promise<TestSession & { readonly password: string }> => {
+    const seedUser = async (input: SeedUserInput = {}): Promise<TestSession & { readonly password: string }> => {
       const password = input.password ?? '12345678'
-      const normalized = normalizeUsername((input.username ?? 'TestAdmin').trim())
+      const normalized = normalizeUsername((input.username ?? `TestUser${randomUUID().slice(0, 8)}`).trim())
       const storedPassword = await hashPassword(password)
       const id = randomUUID()
       const now = clock.now().toISOString()
       const status = input.status ?? 'approved'
-      const reason = input.reason ?? '本地测试管理员初始化'
+      const role = input.role ?? 'learner'
+      const reason = input.reason ?? '本地测试用户初始化'
       database.exec('BEGIN IMMEDIATE')
       try {
         users.insert({
@@ -141,7 +161,7 @@ export const createTestApp = (overrides: Partial<ServerConfig> = {}): TestApp =>
           usernameKey: normalized.key,
           passwordSalt: storedPassword.salt,
           passwordHash: storedPassword.hash,
-          role: 'admin',
+          role,
           status,
           applicationReason: reason,
           now,
@@ -163,6 +183,15 @@ export const createTestApp = (overrides: Partial<ServerConfig> = {}): TestApp =>
             reason: null,
             createdAt: now,
           })
+        } else if (role !== 'admin' && (status === 'rejected' || status === 'suspended')) {
+          audit.append({
+            id: randomUUID(),
+            actorUserId: id,
+            targetUserId: id,
+            action: status,
+            reason,
+            createdAt: now,
+          })
         }
         database.exec('COMMIT')
       } catch (error) {
@@ -173,16 +202,30 @@ export const createTestApp = (overrides: Partial<ServerConfig> = {}): TestApp =>
         username: normalized.display,
         password,
       }, config)))
-      fixture.adminUser = session.user
-      fixture.adminCookie = session.cookie
+      if (role === 'admin') {
+        fixture.adminUser = session.user
+        fixture.adminCookie = session.cookie
+      }
       return { ...session, password }
     }
+    const seedAdmin = async (input: SeedAdminInput = {}): Promise<TestSession & { readonly password: string }> =>
+      seedUser({ ...input, role: 'admin', reason: input.reason ?? '本地测试管理员初始化' })
+    const seedApprovedUser = (input: Omit<SeedUserInput, 'status'> = {}) =>
+      seedUser({ ...input, status: 'approved', role: input.role ?? 'learner' })
+    const seedPendingUser = (input: Omit<SeedUserInput, 'status'> = {}) =>
+      seedUser({ ...input, status: 'pending', role: input.role ?? 'learner' })
+    const seedRejectedUser = (input: Omit<SeedUserInput, 'status'> = {}) =>
+      seedUser({ ...input, status: 'rejected', role: input.role ?? 'learner' })
+    const seedSuspendedUser = (input: Omit<SeedUserInput, 'status'> = {}) =>
+      seedUser({ ...input, status: 'suspended', role: input.role ?? 'learner' })
     fixture = {
       app,
       database,
       config,
       auth,
       admin,
+      progress,
+      progressRepository,
       users,
       sessions,
       audit,
@@ -190,6 +233,11 @@ export const createTestApp = (overrides: Partial<ServerConfig> = {}): TestApp =>
       register,
       loginCookie,
       seedAdmin,
+      seedUser,
+      seedApprovedUser,
+      seedPendingUser,
+      seedRejectedUser,
+      seedSuspendedUser,
       close() {
         if (!closed && database.isOpen) {
           closed = true
