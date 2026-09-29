@@ -252,6 +252,32 @@ code { overflow-wrap: anywhere; }
 .reset-dialog h2 { margin-top: 0; }
 .reset-dialog__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
+/* account gate */
+.auth-screen { min-height: 100vh; display: grid; place-items: center; padding: var(--space-3); background: radial-gradient(circle at top, var(--brand-soft), var(--canvas) 48%); }
+.auth-card { width: min(100%, 30rem); padding: var(--space-4); border: 1px solid var(--line); border-bottom: .45rem solid var(--brand-edge); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-card); }
+.auth-card > h1 { margin-bottom: var(--space-3); }
+.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.auth-tabs .pressable-button { min-width: 0; }
+.auth-form { display: grid; gap: var(--space-2); margin-top: var(--space-3); }
+.auth-form label { display: grid; gap: .35rem; color: var(--ink); font-weight: 700; }
+.auth-form input, .auth-form textarea { width: 100%; min-height: 48px; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--body); background: var(--surface); }
+.auth-form textarea { min-height: 7rem; resize: vertical; }
+.auth-form__field, .auth-status-panel { display: grid; gap: .35rem; }
+.auth-status-panel label { display: grid; gap: .35rem; color: var(--ink); font-weight: 700; }
+.auth-status-panel textarea { width: 100%; min-height: 48px; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--body); background: var(--surface); min-height: 7rem; resize: vertical; }
+.auth-form input[aria-invalid="true"], .auth-form textarea[aria-invalid="true"], .auth-status-panel textarea[aria-invalid="true"] { border-color: var(--danger); }
+.auth-form__password { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; align-items: stretch; }
+.auth-form__password input { min-width: 0; }
+.auth-form__toggle { min-width: 48px; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--brand-dark); background: var(--brand-soft); font-weight: 700; }
+.auth-form__error, .auth-form__server-error { margin: 0; color: var(--danger-dark); font-size: .875rem; font-weight: 700; line-height: 1.45; }
+.auth-form__server-error { padding: .65rem .75rem; border-left: .25rem solid var(--danger); background: #fff1f1; }
+.auth-status-panel { gap: var(--space-2); }
+.auth-status-panel h1, .auth-status-panel p { margin: 0; }
+.auth-status-panel__reason { padding: .75rem; border-left: .25rem solid var(--warning); color: var(--warning-text); background: var(--warning-soft); }
+.auth-status-panel__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.auth-loading { display: grid; min-height: 100vh; place-items: center; padding: var(--space-3); color: var(--ink); background: var(--canvas); }
+.app-route-status { padding: .75rem 1rem; margin: 0 0 var(--space-3); border: 1px solid var(--brand-edge); border-radius: var(--radius-md); color: var(--brand-dark); background: var(--brand-soft); font-weight: 700; }
+
 /* interaction */
 :is(.question-link, .mistakes-page li a, .learning-path__chapter h2 a):focus-visible { color: var(--brand); }
 @media (hover: hover) {
@@ -306,6 +332,11 @@ code { overflow-wrap: anywhere; }
   .exercise-shell__workspace { grid-template-columns: minmax(0, 1fr); }
   .exercise-shell__header { align-items: flex-start; flex-direction: column; }
   .exercise-actions { padding-bottom: calc(1rem + env(safe-area-inset-bottom)); }
+  .auth-screen { padding: var(--space-2); }
+  .auth-card { padding: var(--space-3); }
+  .auth-form__password { grid-template-columns: minmax(0, 1fr); }
+  .auth-form__toggle { width: 100%; }
+  .auth-status-panel__actions .pressable-button, .auth-card > .pressable-button { width: 100%; }
 }
 
 @media (min-width: 901px) {
@@ -348,5 +379,5 @@ code { overflow-wrap: anywhere; }
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 @media (prefers-contrast: more) {
-  .learning-path__chapter, .practice-skill, .mistakes-page > section, .stats-page > section, .token-bank, .question-panel { border-color: var(--ink); }
+  .learning-path__chapter, .practice-skill, .mistakes-page > section, .stats-page > section, .token-bank, .question-panel, .auth-card, .auth-form input, .auth-form textarea, .auth-status-panel textarea { border-color: var(--ink); }
 }

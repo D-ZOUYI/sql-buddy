@@ -1,0 +1,79 @@
+import { useEffect, useRef, useState } from 'react'
+import { ProgressProvider } from '../progress/ProgressProvider'
+import { LearningRouter } from '../app/LearningRouter'
+import { navigateToRoute, readHashRoute, subscribeToHashRoute, type AppRoute } from '../app/hash-route'
+import { useAuth } from './AuthProvider'
+import { AuthPage } from './AuthPage'
+
+const isLearningRoute = (route: AppRoute): boolean => (
+  route.kind === 'learn'
+  || route.kind === 'practice'
+  || route.kind === 'mistakes'
+  || route.kind === 'stats'
+  || route.kind === 'exercise'
+  || route.kind === 'challenge'
+)
+
+const isProtectedRoute = (route: AppRoute | null): route is Exclude<AppRoute, { readonly kind: 'auth' }> => (
+  route !== null && route.kind !== 'auth'
+)
+
+const AdminPlaceholder = () => <main className="auth-screen" data-page="admin">
+  <section className="auth-card" aria-labelledby="admin-heading">
+    <p className="page-kicker">受保护页面</p>
+    <h1 id="admin-heading">审核后台</h1>
+    <p>管理员审核工具将在这里显示。</p>
+    <a className="pressable-button" href="#/learn">返回学习路径</a>
+  </section>
+</main>
+
+const useCurrentHashRoute = (): AppRoute | null => {
+  const [route, setRoute] = useState<AppRoute | null>(() => readHashRoute())
+  useEffect(() => subscribeToHashRoute(setRoute), [])
+  return route
+}
+
+export const ApprovedApp = () => {
+  const { state } = useAuth()
+  const route = useCurrentHashRoute()
+  const requestedRouteRef = useRef<AppRoute | null>(null)
+  const [statusMessage, setStatusMessage] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (state.kind === 'loading') return
+
+    if (state.kind === 'authenticated' && state.user.status === 'approved') {
+      if (route === null || route.kind === 'auth') {
+        const requested = requestedRouteRef.current
+        requestedRouteRef.current = null
+        if (requested?.kind === 'admin' && state.user.role !== 'admin') {
+          setStatusMessage('你没有权限访问审核后台，已返回学习路径。')
+          navigateToRoute({ kind: 'learn' }, true)
+        } else if (requested !== null && (isLearningRoute(requested) || requested.kind === 'admin')) {
+          navigateToRoute(requested, true)
+        } else {
+          navigateToRoute({ kind: 'learn' }, true)
+        }
+        return
+      }
+      if (route.kind === 'admin' && state.user.role !== 'admin') {
+        requestedRouteRef.current = null
+        setStatusMessage('你没有权限访问审核后台，已返回学习路径。')
+        navigateToRoute({ kind: 'learn' }, true)
+      }
+      return
+    }
+
+    if (isProtectedRoute(route)) {
+      requestedRouteRef.current = route
+      navigateToRoute({ kind: 'auth' }, true)
+    }
+  }, [route, state])
+
+  if (state.kind === 'loading') return <main className="auth-loading" aria-live="polite">正在恢复账号…</main>
+  if (state.kind === 'unavailable') return <AuthPage />
+  if (state.kind === 'signed-out' || state.user.status !== 'approved') return <AuthPage />
+  if (route?.kind === 'admin' && state.user.role === 'admin') return <AdminPlaceholder />
+  if (route === null || route.kind === 'auth' || route.kind === 'admin') return <main className="auth-loading" aria-live="polite">正在打开账号页面…</main>
+  return <ProgressProvider><LearningRouter statusMessage={statusMessage} /></ProgressProvider>
+}

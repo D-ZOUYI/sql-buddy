@@ -2,55 +2,61 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { App } from './App'
+import { approvedTestUser, createApprovedAuthClient, testAuthExpiry } from './test-auth'
+import type { AccountUser } from '../auth/types'
 import { PROGRESS_STORAGE_KEY } from '../progress/storage'
 import { createInitialProgress, recordSubmission } from '../progress/rules'
 
 describe('App', () => {
-  it('renders the SQL learning product identity', () => {
-    render(<App />)
-    expect(screen.getByRole('heading', { name: 'SQL搭子' })).toBeInTheDocument()
+  const renderApp = (authClient = createApprovedAuthClient()) => render(<App authClient={authClient} />)
+
+  it('renders the SQL learning product identity', async () => {
+    renderApp()
+    expect(await screen.findByRole('heading', { name: 'SQL搭子' })).toBeInTheDocument()
     expect(screen.getByText('把查询一块块搭起来')).toBeInTheDocument()
   })
 
   it('replaces a syntactically valid route with an unknown course item', async () => {
     window.history.replaceState(null, '', '/#/exercise/filtering/not-real')
-    render(<App />)
+    renderApp()
     await waitFor(() => expect(window.location.hash).toBe('#/learn'))
-    expect(screen.getByRole('heading', { name: '学习路径' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '学习路径' })).toBeInTheDocument()
     await waitFor(() => expect(JSON.parse(window.localStorage.getItem(PROGRESS_STORAGE_KEY) ?? '{}').lastRoute).toBe('#/learn'))
   })
 
   it.each(['#/exercise/%E0%A4%A/filter-1', '#/practice/extra', '#/not-a-route'])('replaces malformed or extra-segment hash %s', async (hash) => {
     window.history.replaceState(null, '', `/${hash}`)
-    const { unmount } = render(<App />)
+    const { unmount } = renderApp()
     await waitFor(() => expect(window.location.hash).toBe('#/learn'))
+    await screen.findByRole('heading', { name: '学习路径' })
     await waitFor(() => expect(JSON.parse(window.localStorage.getItem(PROGRESS_STORAGE_KEY) ?? '{}').lastRoute).toBe('#/learn'))
     unmount()
   })
 
   it('rejects an encoded route delimiter and returns to the learning path', async () => {
     window.history.replaceState(null, '', '/#/exercise/filtering%2Fbad/filter-1')
-    render(<App />)
+    renderApp()
     await waitFor(() => expect(window.location.hash).toBe('#/learn'))
-    expect(screen.getByRole('heading', { name: '学习路径' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '学习路径' })).toBeInTheDocument()
   })
 
   it('renders the exercise composer for an unlocked exercise route while locked routes remain gated', async () => {
     window.history.replaceState(null, '', '/#/exercise/filtering/filter-1')
-    const { unmount } = render(<App />)
-    expect(screen.getByRole('heading', { name: '找出高薪员工' })).toBeInTheDocument()
+    const { unmount } = renderApp()
+    expect(await screen.findByRole('heading', { name: '找出高薪员工' })).toBeInTheDocument()
     expect(screen.getByLabelText('答案编辑区')).toBeInTheDocument()
     unmount()
 
     window.history.replaceState(null, '', '/#/exercise/grouping/group-1')
-    render(<App />)
-    expect(screen.getByRole('heading', { name: '这一关还未解锁' })).toBeInTheDocument()
+    renderApp()
+    expect(await screen.findByRole('heading', { name: '这一关还未解锁' })).toBeInTheDocument()
   })
 
   it('resets an exercise editor when the route changes to another unlocked question', async () => {
     const user = userEvent.setup()
     window.history.replaceState(null, '', '/#/exercise/filtering/filter-1')
-    render(<App />)
+    renderApp()
+    await screen.findByRole('heading', { name: '找出高薪员工' })
     for (const label of ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000']) {
       await user.click(screen.getByRole('button', { name: `添加 ${label}` }))
     }
@@ -70,36 +76,85 @@ describe('App', () => {
 
   it('keeps a direct challenge URL locked until all base questions are complete, then opens the challenge editor', async () => {
     window.history.replaceState(null, '', '/#/challenge/filtering')
-    const first = render(<App />)
-    expect(screen.getByRole('heading', { name: '挑战尚未解锁' })).toBeInTheDocument()
+    const first = renderApp()
+    expect(await screen.findByRole('heading', { name: '挑战尚未解锁' })).toBeInTheDocument()
     first.unmount()
 
     let state = createInitialProgress()
     for (const questionId of ['filter-1', 'filter-2', 'filter-3']) state = recordSubmission(state, { questionId, correct: true, localDate: '2026-09-01' })
     window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(state))
-    render(<App />)
+    renderApp()
 
-    expect(screen.getByRole('heading', { name: /章节挑战：挑选三件平价商品/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /章节挑战：挑选三件平价商品/ })).toBeInTheDocument()
     expect(document.querySelector('[data-page="exercise"]')).toHaveAttribute('data-mode', 'challenge')
   })
 
-  it('reuses the chapter challenge seed across remounts in the same browser session', () => {
+  it('reuses the chapter challenge seed across remounts in the same browser session', async () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(42)
     let state = createInitialProgress()
     for (const questionId of ['filter-1', 'filter-2', 'filter-3']) state = recordSubmission(state, { questionId, correct: true, localDate: '2026-09-01' })
     window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(state))
     window.history.replaceState(null, '', '/#/challenge/filtering')
 
-    const first = render(<App />)
+    const first = renderApp()
+    await screen.findByRole('heading', { name: /章节挑战：挑选三件平价商品/ })
     const firstOrder = [...document.querySelectorAll('[data-token-id]')].map((element) => element.getAttribute('data-token-id'))
     const storedSeed = window.sessionStorage.getItem('sql-buddy-challenge-seed-filtering')
     first.unmount()
-    render(<App />)
+    renderApp()
+    await screen.findByRole('heading', { name: /章节挑战：挑选三件平价商品/ })
     const secondOrder = [...document.querySelectorAll('[data-token-id]')].map((element) => element.getAttribute('data-token-id'))
 
     expect(storedSeed).not.toBeNull()
     expect(window.sessionStorage.getItem('sql-buddy-challenge-seed-filtering')).toBe(storedSeed)
     expect(secondOrder).toEqual(firstOrder)
     now.mockRestore()
+  })
+
+  it('gates a signed-out protected hash and restores the requested learning route after login', async () => {
+    const client = createApprovedAuthClient({
+      session: vi.fn().mockResolvedValue({ user: null, expiresAt: null }),
+      login: vi.fn().mockResolvedValue({ user: approvedTestUser, expiresAt: testAuthExpiry }),
+    })
+    window.history.replaceState(null, '', '/#/exercise/filtering/filter-1')
+    renderApp(client)
+    expect(await screen.findByRole('heading', { name: '登录 SQL 搭子' })).toBeInTheDocument()
+    await waitFor(() => expect(window.location.hash).toBe('#/auth'))
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('用户名'), 'SQL学员')
+    await user.type(screen.getByLabelText('密码'), 'password')
+    await user.click(screen.getByRole('button', { name: '登录' }))
+    await waitFor(() => expect(window.location.hash).toBe('#/exercise/filtering/filter-1'))
+    expect(await screen.findByRole('heading', { name: '找出高薪员工' })).toBeInTheDocument()
+  })
+
+  it('redirects a learner away from the protected admin route with an accessible status message', async () => {
+    window.history.replaceState(null, '', '/#/admin')
+    renderApp()
+    await waitFor(() => expect(window.location.hash).toBe('#/learn'))
+    expect(await screen.findByRole('status')).toHaveTextContent('没有权限访问审核后台')
+    expect(screen.queryByRole('heading', { name: '审核后台' })).not.toBeInTheDocument()
+  })
+
+  it('restores a requested admin route only for an approved administrator', async () => {
+    const admin: AccountUser = { ...approvedTestUser, id: 'admin-1', username: '审核员', role: 'admin' }
+    const client = createApprovedAuthClient({ session: vi.fn().mockResolvedValue({ user: null, expiresAt: null }), login: vi.fn().mockResolvedValue({ user: admin, expiresAt: testAuthExpiry }) })
+    window.history.replaceState(null, '', '/#/admin')
+    renderApp(client)
+    expect(await screen.findByRole('heading', { name: '登录 SQL 搭子' })).toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('用户名'), '审核员')
+    await user.type(screen.getByLabelText('密码'), 'password')
+    await user.click(screen.getByRole('button', { name: '登录' }))
+    await waitFor(() => expect(window.location.hash).toBe('#/admin'))
+    expect(await screen.findByRole('heading', { name: '审核后台' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '返回学习路径' })).toHaveAttribute('href', '#/learn')
+  })
+
+  it.each(['pending', 'rejected', 'suspended'] as const)('does not mount learning UI for a %s account', async (status) => {
+    const user: AccountUser = { ...approvedTestUser, status, rejectionReason: status === 'rejected' ? '请补充资料' : null }
+    renderApp(createApprovedAuthClient({ session: vi.fn().mockResolvedValue({ user, expiresAt: testAuthExpiry }) }))
+    await waitFor(() => expect(document.querySelector('.app-shell')).toBeNull())
+    expect(screen.queryByText('学习路径')).not.toBeInTheDocument()
   })
 })

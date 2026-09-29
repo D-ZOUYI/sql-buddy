@@ -1,4 +1,6 @@
 export type AppRoute =
+  | { readonly kind: 'auth' }
+  | { readonly kind: 'admin' }
   | { readonly kind: 'learn' }
   | { readonly kind: 'practice' }
   | { readonly kind: 'mistakes' }
@@ -6,7 +8,7 @@ export type AppRoute =
   | { readonly kind: 'exercise'; readonly chapterId: string; readonly questionId: string }
   | { readonly kind: 'challenge'; readonly chapterId: string }
 
-const simpleRoutes = new Set(['learn', 'practice', 'mistakes', 'stats'])
+const simpleRoutes = new Set(['auth', 'admin', 'learn', 'practice', 'mistakes', 'stats'])
 
 const decodeSegment = (segment: string): string | null => {
   if (!segment) return null
@@ -21,7 +23,7 @@ const decodeSegment = (segment: string): string | null => {
 export const parseHashRoute = (hash: string): AppRoute | null => {
   if (!hash.startsWith('#/')) return null
   const parts = hash.slice(2).split('/')
-  if (parts.length === 1 && simpleRoutes.has(parts[0])) return { kind: parts[0] as 'learn' | 'practice' | 'mistakes' | 'stats' }
+  if (parts.length === 1 && simpleRoutes.has(parts[0])) return { kind: parts[0] as 'auth' | 'admin' | 'learn' | 'practice' | 'mistakes' | 'stats' }
   if (parts[0] === 'exercise' && parts.length === 3) {
     const chapterId = decodeSegment(parts[1])
     const questionId = decodeSegment(parts[2])

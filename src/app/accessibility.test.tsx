@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { App } from './App'
+import { createApprovedAuthClient } from './test-auth'
 import { DatabaseBuddy } from '../ui/DatabaseBuddy'
 import { ClauseBoard } from '../exercise/ClauseBoard'
 import { addToken, emptyAnswer } from '../composer/composer'
@@ -11,12 +12,14 @@ import { course } from '../course'
 const globalCss = readFileSync('src/styles/global.css', 'utf8')
 
 describe('accessible learning shell', () => {
+  const renderApp = () => render(<App authClient={createApprovedAuthClient()} />)
+
   it('moves focus into the reset confirmation dialog and returns it after cancel', async () => {
     const user = userEvent.setup()
     window.history.replaceState(null, '', '/#/stats')
-    render(<App />)
+    renderApp()
 
-    const reset = screen.getByRole('button', { name: '重置本地进度' })
+    const reset = await screen.findByRole('button', { name: '重置本地进度' })
     await user.click(reset)
 
     const dialog = screen.getByRole('dialog', { name: '确认重置本地进度' })
@@ -29,9 +32,9 @@ describe('accessible learning shell', () => {
   it('closes the reset confirmation with Escape and restores the trigger focus', async () => {
     const user = userEvent.setup()
     window.history.replaceState(null, '', '/#/stats')
-    render(<App />)
+    renderApp()
 
-    const reset = screen.getByRole('button', { name: '重置本地进度' })
+    const reset = await screen.findByRole('button', { name: '重置本地进度' })
     await user.click(reset)
     fireEvent.keyDown(window, { key: 'Escape' })
 
@@ -39,30 +42,31 @@ describe('accessible learning shell', () => {
     expect(reset).toHaveFocus()
   })
 
-  it('labels both navigation landmarks and exposes numeric course progress', () => {
+  it('labels both navigation landmarks and exposes numeric course progress', async () => {
     window.history.replaceState(null, '', '/#/stats')
-    render(<App />)
+    renderApp()
 
-    expect(screen.getByRole('navigation', { name: '桌面主导航' })).toBeInTheDocument()
+    expect(await screen.findByRole('navigation', { name: '桌面主导航' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: '移动主导航' })).toBeInTheDocument()
     for (const progress of screen.getAllByRole('progressbar')) expect(progress).toHaveAttribute('aria-valuenow')
   })
 
-  it('keeps reorder controls and feedback announcements accessible during an exercise', () => {
+  it('keeps reorder controls and feedback announcements accessible during an exercise', async () => {
     window.history.replaceState(null, '', '/#/exercise/filtering/filter-1')
-    render(<App />)
+    renderApp()
 
-    expect(screen.getByLabelText('答案反馈')).toHaveAttribute('aria-live', 'polite')
+    expect(await screen.findByLabelText('答案反馈')).toHaveAttribute('aria-live', 'polite')
     const select = course.chapters[0].questions[0].tokens.find((token) => token.label === 'SELECT')!
     render(<ClauseBoard answer={addToken(emptyAnswer(), select)} feedback={null} selectedSlot={null} onMove={() => undefined} onRemove={() => undefined} onSelectSlot={() => undefined} />)
     expect(screen.getByRole('button', { name: /前移 SELECT，/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: /后移 SELECT，/ })).toBeDisabled()
   })
 
-  it('exposes exactly one main landmark on exercise routes', () => {
+  it('exposes exactly one main landmark on exercise routes', async () => {
     window.history.replaceState(null, '', '/#/exercise/filtering/filter-1')
-    render(<App />)
+    renderApp()
 
+    await screen.findByRole('heading', { name: '找出高薪员工' })
     expect(screen.getAllByRole('main')).toHaveLength(1)
   })
 

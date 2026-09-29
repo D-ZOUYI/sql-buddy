@@ -2,6 +2,7 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { App } from '../app/App'
+import { createApprovedAuthClient } from '../app/test-auth'
 import { recordSubmission, createInitialProgress, completeChallenge } from '../progress/rules'
 import { PROGRESS_STORAGE_KEY } from '../progress/storage'
 import type { ProgressState } from '../progress/types'
@@ -9,11 +10,16 @@ import { ActivityCalendar } from '../ui/ActivityCalendar'
 
 const seed = (state = createInitialProgress()) => window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(state))
 const at = (hash: string) => { window.history.replaceState(null, '', `/${hash}`) }
+const renderApp = async () => {
+  const result = render(<App authClient={createApprovedAuthClient()} />)
+  await screen.findByRole('navigation', { name: '桌面主导航' })
+  return result
+}
 
 describe('application pages', () => {
-  it('shows exactly one primary daily action on the learning path', () => {
+  it('shows exactly one primary daily action on the learning path', async () => {
     at('#/learn')
-    render(<App />)
+    await renderApp()
     expect(screen.getAllByRole('link', { name: '开始今日练习' })).toHaveLength(1)
     const dailyAction = document.querySelector('[data-tone="primary"][data-action="daily-practice"]')
     expect(document.querySelectorAll('[data-tone="primary"][data-action="daily-practice"]')).toHaveLength(1)
@@ -25,13 +31,13 @@ describe('application pages', () => {
     const state = recordSubmission(createInitialProgress(), { questionId: 'filter-1', correct: true, localDate: '2026-09-01' })
     seed(state)
     at('#/learn')
-    render(<App />)
+    await renderApp()
     expect(await screen.findByRole('link', { name: '开始今日练习' })).toHaveAttribute('href', '#/exercise/filtering/filter-2')
   })
 
-  it('does not open locked chapters and explains locked exercise and challenge routes', () => {
+  it('does not open locked chapters and explains locked exercise and challenge routes', async () => {
     at('#/learn')
-    render(<App />)
+    await renderApp()
     expect(screen.queryByRole('link', { name: /聚合/ })).not.toBeInTheDocument()
     expect(screen.getAllByText(/尚未解锁/)).not.toHaveLength(0)
     const lockedHeading = screen.getByRole('heading', { name: '聚合与分组' })
@@ -52,30 +58,30 @@ describe('application pages', () => {
     expect(screen.getByRole('heading', { name: '挑战尚未解锁' })).toBeInTheDocument()
   })
 
-  it('lists only unlocked skills in free practice', () => {
+  it('lists only unlocked skills in free practice', async () => {
     at('#/practice')
-    render(<App />)
+    await renderApp()
     expect(screen.getByText('筛选与排序')).toBeInTheDocument()
     expect(screen.queryByText('聚合与分组')).not.toBeInTheDocument()
     expect(screen.queryByText('多表关联')).not.toBeInTheDocument()
   })
 
-  it('separates pending and mastered mistakes and directs an empty state to learning', () => {
+  it('separates pending and mastered mistakes and directs an empty state to learning', async () => {
     at('#/mistakes')
-    render(<App />)
+    await renderApp()
     expect(screen.getByText('还没有待复习的错题')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '待复习' }).querySelector('[data-icon="mistakes"]')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '已掌握' }).querySelector('[data-icon="complete"]')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '去学习路径' })).toHaveAttribute('href', '#/learn')
   })
 
-  it('shows populated pending and mastered mistakes in separate sections', () => {
+  it('shows populated pending and mastered mistakes in separate sections', async () => {
     let state = recordSubmission(createInitialProgress(), { questionId: 'filter-1', correct: false, localDate: '2026-09-01' })
     state = recordSubmission(state, { questionId: 'filter-2', correct: false, localDate: '2026-09-01' })
     state = recordSubmission(state, { questionId: 'filter-2', correct: true, localDate: '2026-09-02' })
     seed(state)
     at('#/mistakes')
-    render(<App />)
+    await renderApp()
     const pending = screen.getByRole('region', { name: '待复习' })
     const mastered = screen.getByRole('region', { name: '已掌握' })
     expect(pending).toHaveTextContent('找出高薪员工')
@@ -84,11 +90,11 @@ describe('application pages', () => {
     expect(screen.getByRole('link', { name: '按最新顺序查看已付款订单' }).querySelector('[data-icon="review"]')).toBeInTheDocument()
   })
 
-  it('explains a pending mistake in a locked chapter without exposing an exercise link', () => {
+  it('explains a pending mistake in a locked chapter without exposing an exercise link', async () => {
     const state = { ...createInitialProgress(), mistakes: { 'group-1': { status: 'pending' as const, firstErrorOn: '2026-09-01', lastErrorOn: '2026-09-01', masteredOn: null } } }
     seed(state)
     at('#/mistakes')
-    render(<App />)
+    await renderApp()
     const pending = screen.getByRole('region', { name: '待复习' })
     expect(pending).toHaveTextContent('统计各部门人数（章节尚未解锁）')
     expect(screen.queryByRole('link', { name: '统计各部门人数' })).not.toBeInTheDocument()
@@ -101,7 +107,7 @@ describe('application pages', () => {
     state = recordSubmission(state, { questionId: 'filter-2', correct: true, localDate: '2026-09-01' })
     seed(state)
     at('#/stats')
-    render(<App />)
+    await renderApp()
     expect(screen.getByTestId('stats-xp')).toHaveTextContent('25')
     expect(screen.getByTestId('stats-streak')).toHaveTextContent('1')
     expect(screen.getByTestId('stats-completed')).toHaveTextContent('2')
@@ -123,21 +129,21 @@ describe('application pages', () => {
     expect(screen.getByTestId('stats-first-try')).toHaveTextContent('0')
   })
 
-  it('renders an unlocked exercise composer only for a valid available question', () => {
+  it('renders an unlocked exercise composer only for a valid available question', async () => {
     at('#/exercise/filtering/filter-1')
-    render(<App />)
+    await renderApp()
     expect(screen.getByRole('heading', { name: '找出高薪员工' })).toBeInTheDocument()
     expect(screen.getByLabelText('答案编辑区')).toBeInTheDocument()
   })
 
-  it('renders the chapter challenge editor once every chapter question is complete', () => {
+  it('renders the chapter challenge editor once every chapter question is complete', async () => {
     let state = createInitialProgress()
     for (const questionId of ['filter-1', 'filter-2', 'filter-3']) state = recordSubmission(state, { questionId, correct: true, localDate: '2026-09-01' })
     state = completeChallenge(state, 'filtering', '2026-09-02')
     for (const questionId of ['group-1', 'group-2', 'group-3']) state = recordSubmission(state, { questionId, correct: true, localDate: '2026-09-03' })
     seed(state)
     at('#/challenge/grouping')
-    render(<App />)
+    await renderApp()
     expect(screen.getByRole('heading', { name: /章节挑战：按月汇总销售额/ })).toBeInTheDocument()
     expect(document.querySelector('[data-page="exercise"]')).toHaveAttribute('data-mode', 'challenge')
   })
@@ -148,7 +154,7 @@ describe('application pages', () => {
     state = completeChallenge(state, 'filtering', '2026-09-02')
     seed(state)
     at('#/learn')
-    render(<App />)
+    await renderApp()
 
     expect(screen.getByRole('link', { name: '再次挑战' })).toHaveAttribute('href', '#/challenge/filtering')
     expect(screen.getByRole('link', { name: '再次挑战' }).querySelector('[data-icon="challenge"]')).toBeInTheDocument()

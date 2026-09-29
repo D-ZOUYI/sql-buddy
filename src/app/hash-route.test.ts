@@ -5,6 +5,10 @@ import { formatRoute, navigateToRoute, parseHashRoute, subscribeToHashRoute } fr
 describe('hash route', () => {
   it('parses and formats only the supported exact paths', () => {
     expect(parseHashRoute('#/learn')).toEqual({ kind: 'learn' })
+    expect(parseHashRoute('#/auth')).toEqual({ kind: 'auth' })
+    expect(parseHashRoute('#/admin')).toEqual({ kind: 'admin' })
+    expect(formatRoute({ kind: 'auth' })).toBe('#/auth')
+    expect(formatRoute({ kind: 'admin' })).toBe('#/admin')
     expect(parseHashRoute('#/exercise/filtering/filter-1')).toEqual({ kind: 'exercise', chapterId: 'filtering', questionId: 'filter-1' })
     expect(formatRoute({ kind: 'challenge', chapterId: 'filtering' })).toBe('#/challenge/filtering')
     expect(parseHashRoute('#/practice/extra')).toBeNull()
