@@ -92,6 +92,56 @@ describe('AuthProvider', () => {
     expect(JSON.stringify(saved)).not.toContain('secret')
   })
 
+  it('notifies cleanup exactly once when login switches identities', async () => {
+    const cleanup = vi.fn()
+    const newer = { ...user, id: 'u2', username: '新账户' }
+    const client = fakeClient({ login: vi.fn().mockResolvedValue({ user: newer, expiresAt: future }) })
+    const ui = userEvent.setup()
+    render(<AuthProvider client={client as never} onSessionCleared={cleanup}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u1'))
+    await ui.click(screen.getByRole('button', { name: 'login' }))
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u2'))
+    expect(cleanup).toHaveBeenCalledTimes(1)
+    expect(cleanup).toHaveBeenLastCalledWith('u1')
+    await ui.click(screen.getByRole('button', { name: 'logout' }))
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('signed-out'))
+    expect(cleanup.mock.calls).toEqual([['u1'], ['u2']])
+  })
+
+  it('notifies cleanup exactly once when refresh switches identities', async () => {
+    const cleanup = vi.fn()
+    const newer = { ...user, id: 'u2', username: '刷新账户' }
+    const session = vi.fn()
+      .mockResolvedValueOnce({ user, expiresAt: future })
+      .mockResolvedValueOnce({ user: newer, expiresAt: future })
+    const client = fakeClient({ session })
+    const ui = userEvent.setup()
+    render(<AuthProvider client={client as never} onSessionCleared={cleanup}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u1'))
+    await ui.click(screen.getByRole('button', { name: 'refresh' }))
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u2'))
+    expect(cleanup).toHaveBeenCalledTimes(1)
+    expect(cleanup).toHaveBeenLastCalledWith('u1')
+  })
+
+  it('notifies cleanup exactly once when offline cache fallback switches identities', async () => {
+    const cleanup = vi.fn()
+    const newer = { ...user, id: 'u2', username: '缓存账户' }
+    const session = vi.fn()
+      .mockResolvedValueOnce({ user, expiresAt: future })
+      .mockRejectedValueOnce(new NetworkError())
+    const client = fakeClient({ session })
+    const ui = userEvent.setup()
+    render(<AuthProvider client={client as never} onSessionCleared={cleanup}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u1'))
+    window.localStorage.setItem(ACCOUNT_CACHE_KEY, JSON.stringify({ user: newer, expiresAt: future }))
+    await ui.click(screen.getByRole('button', { name: 'refresh' }))
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u2'))
+    expect(screen.getByTestId('offline')).toHaveTextContent('true')
+    expect(cleanup).toHaveBeenCalledTimes(1)
+    expect(cleanup).toHaveBeenLastCalledWith('u1')
+  })
+
   it('clears state and calls cleanup once after successful or failed logout', async () => {
     const cleanup = vi.fn()
     const client = fakeClient({ logout: vi.fn().mockRejectedValue(new TypeError('offline')) })
@@ -215,6 +265,25 @@ describe('AuthProvider', () => {
     expect(client.session).toHaveBeenCalledTimes(3)
   })
 
+  it.each(['login', 'register'] as const)('ignores no-identity unauthorized events while %s is pending', async (action) => {
+    let listener: ((code: 'unauthorized' | 'account_not_approved') => void) | undefined
+    const transport = { request: vi.fn(), onAuthInvalidated: vi.fn((fn) => { listener = fn; return () => undefined }) }
+    const request = deferred<unknown>()
+    const mutation = vi.fn().mockReturnValue(request.promise)
+    const client = fakeClient({
+      session: vi.fn().mockResolvedValue({ user: null, expiresAt: null }),
+      [action]: mutation,
+    })
+    const ui = userEvent.setup()
+    render(<AuthProvider client={client as never} transport={transport as never}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('signed-out'))
+    await ui.click(screen.getByRole('button', { name: action }))
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1))
+    act(() => listener?.('unauthorized'))
+    request.resolve({ user, expiresAt: future })
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('authenticated'))
+  })
+
   it('does not publish stale bootstrap results after a newer login and is safe to unmount', async () => {
     let resolveSession!: (value: unknown) => void
     const session = new Promise((resolve) => { resolveSession = resolve })
@@ -233,6 +302,50 @@ describe('AuthProvider', () => {
     expect(screen.getByTestId('status')).toHaveTextContent('approved')
     view.unmount()
     resolveSession({ user, expiresAt: future })
+  })
+
+  it('rejects a logout superseded by a newer mutation after local cleanup', async () => {
+    const logoutRequest = deferred<void>()
+    const newer = { ...user, id: 'u2', username: '新账户' }
+    const client = fakeClient({
+      logout: vi.fn().mockReturnValue(logoutRequest.promise),
+      login: vi.fn().mockResolvedValue({ user: newer, expiresAt: future }),
+    })
+    let invokeLogout!: () => Promise<void>
+    let invokeLogin!: () => Promise<AccountUser>
+    const Capture = () => {
+      const auth = useAuth()
+      invokeLogout = auth.actions.logout
+      invokeLogin = () => auth.actions.login({ username: 'new', password: 'secret' })
+      return <Probe />
+    }
+    render(<AuthProvider client={client as never}><Capture /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('authenticated'))
+    const stale = invokeLogout()
+    await waitFor(() => expect(client.logout).toHaveBeenCalledTimes(1))
+    const replacement = invokeLogin()
+    logoutRequest.resolve()
+    await expect(stale).rejects.toBeInstanceOf(AuthOperationSupersededError)
+    await expect(replacement).resolves.toEqual(newer)
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u2'))
+  })
+
+  it('rejects a logout that settles after provider unmount', async () => {
+    const logoutRequest = deferred<void>()
+    const client = fakeClient({ logout: vi.fn().mockReturnValue(logoutRequest.promise) })
+    let invokeLogout!: () => Promise<void>
+    const Capture = () => {
+      const auth = useAuth()
+      invokeLogout = auth.actions.logout
+      return <Probe />
+    }
+    const view = render(<AuthProvider client={client as never}><Capture /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('authenticated'))
+    const stale = invokeLogout()
+    await waitFor(() => expect(client.logout).toHaveBeenCalledTimes(1))
+    view.unmount()
+    logoutRequest.resolve()
+    await expect(stale).rejects.toBeInstanceOf(AuthOperationSupersededError)
   })
 
   it('does not let a refresh triggered during logout resurrect auth or repopulate cache', async () => {

@@ -109,9 +109,8 @@ const isFetchConnectivityError = (error: unknown): boolean => {
 
 export const createApiTransport = (fetcher?: Fetcher): ApiTransport => {
   const listeners = new Set<AuthInvalidationListener>()
-  const usesGlobalFetcher = fetcher === undefined
   const requestFetch: Fetcher = fetcher ?? ((input, init) => {
-    if (typeof globalThis.fetch !== 'function') return Promise.reject(new TypeError('fetch is unavailable'))
+    if (typeof globalThis.fetch !== 'function') return Promise.reject(new NetworkError('当前环境不支持网络请求'))
     return globalThis.fetch(input, init)
   })
 
@@ -131,7 +130,7 @@ export const createApiTransport = (fetcher?: Fetcher): ApiTransport => {
         response = await requestFetch(path, { ...init, credentials: 'same-origin' })
       } catch (caught) {
         if (caught instanceof NetworkError) throw caught
-        if ((usesGlobalFetcher && caught instanceof TypeError) || isFetchConnectivityError(caught)) throw new NetworkError()
+        if (isFetchConnectivityError(caught)) throw new NetworkError()
         throw caught
       }
       const body = await parseBody(response)

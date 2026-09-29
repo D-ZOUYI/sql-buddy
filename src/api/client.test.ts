@@ -54,4 +54,26 @@ describe('api transport', () => {
     await expect(transport.request('/api/auth/session')).rejects.toBe(decoderFailure)
     await expect(transport.request('/api/auth/session')).rejects.not.toBeInstanceOf(NetworkError)
   })
+
+  it('does not broadly classify programming TypeErrors from the production fetch as offline', async () => {
+    const decoderFailure = new TypeError('decoder programming bug')
+    const fetcher = vi.fn<typeof fetch>().mockRejectedValue(decoderFailure)
+    vi.stubGlobal('fetch', fetcher)
+    try {
+      const transport = createApiTransport()
+      await expect(transport.request('/api/auth/session')).rejects.toBe(decoderFailure)
+      expect(fetcher).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('reports a missing production fetch as a NetworkError', async () => {
+    vi.stubGlobal('fetch', undefined)
+    try {
+      await expect(createApiTransport().request('/api/auth/session')).rejects.toBeInstanceOf(NetworkError)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })

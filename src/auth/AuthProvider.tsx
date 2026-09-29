@@ -242,6 +242,14 @@ export const AuthProvider = ({
       clearCurrent(true)
       throw new ApiError(401, 'session_expired', '登录已过期，请重新登录')
     }
+    const previousKey = sessionKeyRef.current
+    const previousId = currentUserRef.current?.id ?? null
+    if (previousKey !== null && previousId !== null && previousId !== user.id) {
+      // Switching identities must release progress owned by the prior
+      // account before the new session becomes current. notifyCleared is
+      // session-keyed, so a later clear cannot double-notify this account.
+      notifyCleared(previousKey, previousId)
+    }
     if (!preserveSessionKey || sessionKeyRef.current === null || currentUserRef.current?.id !== user.id) {
       sessionSequenceRef.current += 1
       sessionKeyRef.current = `${user.id}:${sessionSequenceRef.current}`
@@ -249,7 +257,7 @@ export const AuthProvider = ({
     currentUserRef.current = user
     writeCache(user, expiresAt)
     publish({ kind: 'authenticated', user, expiresAt, offline })
-  }, [clearCurrent, publish, writeCache])
+  }, [clearCurrent, notifyCleared, publish, writeCache])
 
   const enqueue = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
     const previous = operationChainRef.current
@@ -342,7 +350,9 @@ export const AuthProvider = ({
     const capturedKey = sessionKeyRef.current
     const capturedUserId = currentUserRef.current?.id ?? null
     if (capturedKey === null || capturedUserId === null) {
-      clearCurrent(true)
+      // There is no authenticated identity to invalidate. In particular,
+      // ignore stale 401s that arrive while a new login/register is pending;
+      // clearing here would advance the mutation epoch and cancel it.
       return Promise.resolve()
     }
     const requestedGeneration = mutationGenerationRef.current
@@ -454,6 +464,7 @@ export const AuthProvider = ({
     const previousId = currentUserRef.current?.id ?? null
     return runMutation(async (generation) => {
       let failed = false
+      let ownInvalidation = false
       try {
         await clientRef.current.logout()
       } catch (caught) {
@@ -464,6 +475,7 @@ export const AuthProvider = ({
         // settles. Invalidate only this logout's generation; a newer queued
         // mutation must remain authoritative and run normally afterward.
         if (mutationGenerationRef.current === generation) {
+          ownInvalidation = true
           mutationGenerationRef.current += 1
           if (failed) selfInvalidatedGenerationRef.current = generation
         }
@@ -473,6 +485,7 @@ export const AuthProvider = ({
         publish({ kind: 'signed-out' })
         notifyCleared(previousKey, previousId)
       }
+      if (!mountedRef.current || !ownInvalidation) throw new AuthOperationSupersededError()
     })
   }, [clearCache, notifyCleared, publish, runMutation])
 
