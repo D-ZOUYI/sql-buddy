@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../auth/AuthProvider'
 import type { AccountUser } from '../auth/types'
-import type { ApiTransport } from '../api/client'
+import { ApiError, NetworkError, type ApiTransport } from '../api/client'
+import { ACCOUNT_CACHE_KEY } from '../auth/types'
 import { AdminPage } from './AdminPage'
 import { createAdminApi } from './api'
 import type { AdminApi, AdminDetail, AdminUser } from './types'
@@ -47,6 +48,16 @@ const fakeAdminApi = (overrides: Partial<AdminApi> = {}): AdminApi => ({
   restore: vi.fn().mockResolvedValue({ ...pendingApplicant, status: 'approved', rejectionReason: null }),
   ...overrides,
 })
+
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
+}
 
 describe('AdminPage', () => {
   it('renders a semantic review table and reloads when a status filter changes', async () => {
@@ -99,6 +110,7 @@ describe('AdminPage', () => {
     await waitFor(() => expect(api.approve).toHaveBeenCalledWith('learner-1'))
     expect(await screen.findByText('已通过待审核用户')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '通过 待审核用户' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '审核后台' })).toHaveFocus()
   })
 
   it('shows retry after a list failure and never fetches for a learner', async () => {
@@ -243,5 +255,79 @@ describe('AdminPage', () => {
     expect(screen.getByRole('button', { name: '通过 待审核用户' })).toBeInTheDocument()
     expect(screen.queryByText('已通过待审核用户')).not.toBeInTheDocument()
     expect(screen.queryByRole('status', { name: '已通过待审核用户' })).not.toBeInTheDocument()
+  })
+
+  it('shows offline read-only state, disables mutations, and reloads when the session is online again', async () => {
+    window.localStorage.setItem(ACCOUNT_CACHE_KEY, JSON.stringify({ user: adminUser, expiresAt: expiry }))
+    const session = vi.fn()
+      .mockRejectedValueOnce(new NetworkError())
+      .mockResolvedValueOnce({ user: adminUser, expiresAt: expiry })
+    const authClient = {
+      session,
+      register: vi.fn(), login: vi.fn(), logout: vi.fn(), resubmit: vi.fn(),
+    }
+    const list = vi.fn().mockResolvedValue([pendingApplicant])
+    const api = fakeAdminApi({ list })
+    render(<AuthProvider client={authClient as never}><AdminPage api={api} /></AuthProvider>)
+
+    expect(await screen.findByRole('status', { name: '离线只读' })).toHaveTextContent('离线只读')
+    expect(screen.getByRole('button', { name: '通过 待审核用户' })).toBeDisabled()
+    act(() => window.dispatchEvent(new Event('online')))
+    await waitFor(() => expect(session).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('status', { name: '离线只读' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '通过 待审核用户' })).toBeEnabled()
+  })
+
+  it('reloads list and open detail after an invalid status transition without announcing success', async () => {
+    const updatedDetail: AdminDetail = { user: approvedApplicant, audit }
+    const list = vi.fn().mockResolvedValueOnce([pendingApplicant]).mockResolvedValueOnce([approvedApplicant])
+    const detail = vi.fn().mockResolvedValueOnce({ user: pendingApplicant, audit }).mockResolvedValueOnce(updatedDetail)
+    const approve = vi.fn().mockRejectedValue(new ApiError(409, 'invalid_status_transition', '账号状态已变化'))
+    const api = fakeAdminApi({ list, detail, approve })
+    const user = userEvent.setup()
+    renderAdminPage(api)
+
+    await user.click(await screen.findByRole('button', { name: '查看待审核用户详情' }))
+    const detailDialog = await screen.findByRole('dialog', { name: '待审核用户详情' })
+    await user.click(screen.getByRole('button', { name: '通过 待审核用户' }))
+    await user.click(screen.getByRole('button', { name: '确认通过' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('账号状态已变化')
+    expect(screen.queryByRole('dialog', { name: '通过申请' })).not.toBeInTheDocument()
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(detail).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('button', { name: '停用 待审核用户' })).toBeInTheDocument()
+    expect(within(detailDialog).getByText('已通过')).toBeInTheDocument()
+    expect(screen.queryByText('已通过待审核用户')).not.toBeInTheDocument()
+  })
+
+  it('keeps a pending review trapped on an enabled cancel fallback and restores nested scroll state', async () => {
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'scroll'
+    const action = deferred<AdminUser>()
+    const api = fakeAdminApi({ approve: vi.fn().mockReturnValue(action.promise) })
+    const user = userEvent.setup()
+    const view = renderAdminPage(api)
+
+    try {
+      await user.click(await screen.findByRole('button', { name: '查看待审核用户详情' }))
+      expect(document.body.style.overflow).toBe('hidden')
+      await user.click(screen.getByRole('button', { name: '通过 待审核用户' }))
+      await user.click(screen.getByRole('button', { name: '确认通过' }))
+      const dialog = screen.getByRole('dialog', { name: '通过申请' })
+      const cancel = screen.getByRole('button', { name: '取消' })
+      expect(cancel).toBeEnabled()
+      fireEvent.keyDown(dialog, { key: 'Tab' })
+      expect(cancel).toHaveFocus()
+      fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })
+      expect(cancel).toHaveFocus()
+      expect(document.body.style.overflow).toBe('hidden')
+      action.resolve(approvedApplicant)
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: '通过申请' })).not.toBeInTheDocument())
+    } finally {
+      view.unmount()
+      document.body.style.overflow = previousOverflow
+    }
+    expect(document.body.style.overflow).toBe(previousOverflow)
   })
 })

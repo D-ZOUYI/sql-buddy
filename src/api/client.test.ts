@@ -19,6 +19,20 @@ describe('api transport', () => {
     expect(second).toHaveBeenCalledWith('unauthorized')
   })
 
+  it('invalidates authenticated state for an admin-forbidden response', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
+      error: { code: 'admin_forbidden', message: '管理员权限已失效' },
+    }), { status: 403, headers: { 'content-type': 'application/json' } }))
+    const transport = createApiTransport(fetcher)
+    const invalidations: string[] = []
+    transport.onAuthInvalidated((code) => invalidations.push(code))
+
+    await expect(transport.request('/api/admin/users')).rejects.toMatchObject({
+      code: 'admin_forbidden', status: 403,
+    })
+    expect(invalidations).toEqual(['admin_forbidden'])
+  })
+
   it('rejects cross-origin absolute paths and turns malformed errors into stable ApiError', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('not json', { status: 500 }))
     const transport = createApiTransport(fetcher)

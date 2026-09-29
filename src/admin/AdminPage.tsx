@@ -4,7 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { ReviewDialog, type ReviewAction } from './ReviewDialog'
 import { createAdminApi, type AdminApi } from './api'
 import type { AdminDetail, AdminStatus, AdminUser } from './types'
-import { focusFirstDialogControl, trapDialogFocus } from './dialog-focus'
+import { focusFirstDialogControl, restoreDialogFocus, trapDialogFocus, useBodyScrollLock } from './dialog-focus'
 
 export interface AdminPageProps {
   /** A test or host application may inject a complete admin client. */
@@ -90,13 +90,16 @@ const AdminDetailDialog = ({
   onClose,
   onRetry,
   returnFocusRef,
+  fallbackFocusRef,
 }: {
   readonly state: DetailState
   readonly onClose: () => void
   readonly onRetry: () => void
   readonly returnFocusRef: RefObject<HTMLElement | null>
+  readonly fallbackFocusRef: RefObject<HTMLElement | null>
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null)
+  useBodyScrollLock()
 
   useEffect(() => {
     focusFirstDialogControl(dialogRef.current, 'button')
@@ -104,10 +107,9 @@ const AdminDetailDialog = ({
 
   useEffect(() => {
     return () => {
-      const trigger = returnFocusRef.current
-      if (trigger?.isConnected) trigger.focus()
+      restoreDialogFocus(returnFocusRef, fallbackFocusRef)
     }
-  }, [returnFocusRef])
+  }, [fallbackFocusRef, returnFocusRef])
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
@@ -119,7 +121,7 @@ const AdminDetailDialog = ({
   }
 
   return <div className="modal-backdrop admin-detail-backdrop" onKeyDown={onKeyDown}>
-    <div ref={dialogRef} className="reset-dialog admin-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-detail-heading">
+    <div ref={dialogRef} className="reset-dialog admin-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-detail-heading" tabIndex={-1}>
       <div className="admin-detail-dialog__header">
         <h2 id="admin-detail-heading">{state.kind === 'ready' ? `${state.detail.user.username}详情` : '账号详情'}</h2>
         <button type="button" className="pressable-button" onClick={onClose}>关闭详情</button>
@@ -155,6 +157,7 @@ export const AdminPage = ({ api, adminApi, transport }: AdminPageProps) => {
   if (apiRef.current === null) apiRef.current = injectedApi ?? createAdminApi(transport ?? getApiTransport())
   const client = apiRef.current
   const authorized = authState.kind === 'authenticated' && authState.user.role === 'admin' && authState.user.status === 'approved'
+  const offline = authState.kind === 'authenticated' && authState.offline
   const [filter, setFilter] = useState<FilterValue>('pending')
   const [reloadKey, setReloadKey] = useState(0)
   const [rows, setRows] = useState<readonly AdminUser[]>([])
@@ -193,7 +196,7 @@ export const AdminPage = ({ api, adminApi, transport }: AdminPageProps) => {
       setListState({ kind: 'error', message: errorMessage(error, '审核列表暂时无法加载') })
     })
     return undefined
-  }, [authorized, client, filter, reloadKey])
+  }, [authorized, client, filter, offline, reloadKey])
 
   useEffect(() => {
     if (!authorized || detailId === null) return undefined
@@ -223,7 +226,7 @@ export const AdminPage = ({ api, adminApi, transport }: AdminPageProps) => {
   }, [])
 
   const openReview = (action: ReviewAction, user: AdminUser, trigger: HTMLElement) => {
-    if (actionKeyRef.current !== null) return
+    if (actionKeyRef.current !== null || offline) return
     reviewTriggerRef.current = trigger
     setActionError(null)
     setReview({ action, user })
@@ -244,7 +247,7 @@ export const AdminPage = ({ api, adminApi, transport }: AdminPageProps) => {
 
   const confirmReview = async (reason?: string) => {
     const current = review
-    if (current === null) return
+    if (current === null || offline) return
     const key = `${current.action}:${current.user.id}`
     if (actionKeyRef.current !== null) return
     actionKeyRef.current = key
@@ -267,7 +270,16 @@ export const AdminPage = ({ api, adminApi, transport }: AdminPageProps) => {
       setReview(null)
       setAnnouncement(`${actionLabel(current.action)}${updated.username}`)
     } catch (error: unknown) {
-      if (mountedRef.current) setActionError(errorMessage(error, '操作暂时无法完成'))
+      if (!mountedRef.current) return
+      if (error instanceof ApiError && error.code === 'invalid_status_transition') {
+        setReview(null)
+        setActionError(null)
+        setAnnouncement('账号状态已变化，已刷新审核数据，请重新检查。')
+        setReloadKey((value) => value + 1)
+        if (detailId === current.user.id) setDetailReloadKey((value) => value + 1)
+      } else {
+        setActionError(errorMessage(error, '操作暂时无法完成'))
+      }
     } finally {
       if (mountedRef.current) setActionPendingKey(null)
       if (actionKeyRef.current === key) actionKeyRef.current = null
@@ -296,11 +308,12 @@ export const AdminPage = ({ api, adminApi, transport }: AdminPageProps) => {
         aria-pressed={filter === option.value}
         data-tone={filter === option.value ? 'primary' : undefined}
         onClick={() => setFilter(option.value)}
-        disabled={actionPendingKey !== null}
+        disabled={actionPendingKey !== null || offline}
       >{option.label}</button>)}
     </div>
 
     {announcement !== '' ? <p className="admin-page__announcement" role="status" aria-live="polite">{announcement}</p> : null}
+    {offline ? <p className="admin-page__offline" role="status" aria-live="polite" aria-label="离线只读">离线只读：当前仅可查看审核列表。</p> : null}
     {listState.kind === 'loading' ? <p className="admin-page__loading" role="status" aria-live="polite">正在加载审核列表…</p> : null}
     {listState.kind === 'error' ? <section className="admin-page__error" role="alert">
       <p>审核列表暂时无法加载：{listState.message}</p>
@@ -325,7 +338,7 @@ export const AdminPage = ({ api, adminApi, transport }: AdminPageProps) => {
               className="pressable-button"
               data-tone={action === 'reject' || action === 'suspend' ? 'danger' : 'primary'}
               onClick={(event) => openReview(action, row, event.currentTarget)}
-              disabled={busy}
+              disabled={busy || offline}
             >{actionButtonLabel(action, row.username)}</button>)}</div></td>
           </tr>
         })}</tbody>
@@ -339,9 +352,10 @@ export const AdminPage = ({ api, adminApi, transport }: AdminPageProps) => {
       pending={actionPendingKey !== null}
       error={actionError}
       returnFocusRef={reviewTriggerRef}
+      fallbackFocusRef={headingRef}
       onCancel={closeReview}
       onConfirm={confirmReview}
     /> : null}
-    {detailId !== null ? <AdminDetailDialog state={detailState} onClose={closeDetail} onRetry={() => setDetailReloadKey((value) => value + 1)} returnFocusRef={detailTriggerRef} /> : null}
+    {detailId !== null ? <AdminDetailDialog state={detailState} onClose={closeDetail} onRetry={() => setDetailReloadKey((value) => value + 1)} returnFocusRef={detailTriggerRef} fallbackFocusRef={headingRef} /> : null}
   </main>
 }

@@ -1,4 +1,4 @@
-export type AuthInvalidationCode = 'unauthorized' | 'account_not_approved'
+export type AuthInvalidationCode = 'unauthorized' | 'account_not_approved' | 'admin_forbidden'
 
 export class NetworkError extends Error {
   readonly code = 'network_error'
@@ -95,6 +95,7 @@ const invalidResponse = (status: number): ApiError => (
 )
 
 const invalidationFor = (path: string, status: number, error: ApiError): AuthInvalidationCode | null => {
+  if (status === 403 && error.code === 'admin_forbidden') return 'admin_forbidden'
   if (error.code === 'account_not_approved') return 'account_not_approved'
   if (error.code === 'unauthenticated' || error.code === 'unauthorized') return 'unauthorized'
   // Some auth-session implementations use an empty 401 instead of an error

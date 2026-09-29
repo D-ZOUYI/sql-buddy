@@ -25,7 +25,9 @@ const readList = (value: unknown): readonly AdminUser[] => {
 }
 
 const readDetail = (value: unknown, expectedUserId: string): AdminDetail => {
-  if (!isAdminDetailEnvelope(value) || value.user.id !== expectedUserId) throw invalidResponse()
+  if (!isAdminDetailEnvelope(value)
+    || value.user.id !== expectedUserId
+    || value.audit.some((entry) => entry.targetUserId !== expectedUserId)) throw invalidResponse()
   return value
 }
 

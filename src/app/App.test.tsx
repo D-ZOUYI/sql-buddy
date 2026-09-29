@@ -1,14 +1,15 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { approvedTestUser, createApprovedAuthClient, testAuthExpiry } from './test-auth'
 import type { AccountUser } from '../auth/types'
+import type { ApiTransport } from '../api/client'
 import { PROGRESS_STORAGE_KEY } from '../progress/storage'
 import { createInitialProgress, recordSubmission } from '../progress/rules'
 
 describe('App', () => {
-  const renderApp = (authClient = createApprovedAuthClient()) => render(<App authClient={authClient} />)
+  const renderApp = (authClient = createApprovedAuthClient(), transport?: ApiTransport) => render(<App authClient={authClient} transport={transport} />)
 
   it('renders the SQL learning product identity', async () => {
     renderApp()
@@ -149,6 +150,26 @@ describe('App', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/admin'))
     expect(await screen.findByRole('heading', { name: '审核后台' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '返回学习路径' })).toHaveAttribute('href', '#/learn')
+  })
+
+  it('revalidates ApprovedApp after an admin-forbidden response and removes the learning gate', async () => {
+    const admin: AccountUser = { ...approvedTestUser, id: 'admin-1', username: '审核员', role: 'admin' }
+    const suspendedAdmin: AccountUser = { ...admin, status: 'suspended', rejectionReason: '管理员已停用' }
+    const session = vi.fn()
+      .mockResolvedValueOnce({ user: admin, expiresAt: testAuthExpiry })
+      .mockResolvedValueOnce({ user: suspendedAdmin, expiresAt: testAuthExpiry })
+    let listener: ((code: 'admin_forbidden') => void) | undefined
+    const transport = {
+      request: vi.fn(),
+      onAuthInvalidated: vi.fn((fn) => { listener = fn; return () => undefined }),
+    } as unknown as ApiTransport
+
+    window.history.replaceState(null, '', '/#/learn')
+    renderApp(createApprovedAuthClient({ session }), transport)
+    expect(await screen.findByRole('heading', { name: '学习路径' })).toBeInTheDocument()
+    act(() => listener?.('admin_forbidden'))
+    expect(await screen.findByRole('heading', { name: '账号已停用' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '学习路径' })).not.toBeInTheDocument()
   })
 
   it.each(['pending', 'rejected', 'suspended'] as const)('does not mount learning UI for a %s account', async (status) => {

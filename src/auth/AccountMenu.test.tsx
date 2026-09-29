@@ -60,4 +60,25 @@ describe('AccountMenu', () => {
     resolveLogout()
     await waitFor(() => expect(screen.queryByRole('button', { name: '退出登录' })).not.toBeInTheDocument())
   })
+
+  it('keeps the signed-in account visible and exposes a logout failure for retry', async () => {
+    const client = clientFor(admin)
+    client.logout.mockRejectedValueOnce(new Error('logout offline')).mockResolvedValueOnce(undefined)
+    const user = userEvent.setup()
+    render(<AuthProvider client={client}><AccountMenu variant="desktop" /></AuthProvider>)
+
+    const button = await screen.findByRole('button', { name: '退出登录' })
+    await user.click(button)
+    expect(await screen.findByText('账号状态暂时无法确认，请检查网络后重试')).toBeInTheDocument()
+    expect(screen.getByText('审核员')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '退出登录' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: '退出登录' }))
+    await waitFor(() => expect(screen.queryByText('审核员')).not.toBeInTheDocument())
+  })
+
+  it('uses a visible compact logout label on the mobile account entry', async () => {
+    render(<AuthProvider client={clientFor(admin)}><AccountMenu variant="mobile" /></AuthProvider>)
+    const button = await screen.findByRole('button', { name: '退出登录' })
+    expect(button).toHaveTextContent(/^退出$/)
+  })
 })

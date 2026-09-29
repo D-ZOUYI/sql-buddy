@@ -89,4 +89,16 @@ describe('admin API', () => {
       await expect(promise).rejects.toMatchObject(expectedError)
     }
   })
+
+  it('rejects detail audit records addressed to another user', async () => {
+    const transport = transportFor({
+      user,
+      audit: [{
+        id: 'audit-1', actorUserId: 'admin-1', targetUserId: 'other-user', action: 'applied', reason: null, createdAt: user.createdAt,
+      }],
+    })
+    const api = createAdminApi(transport)
+
+    await expect(api.detail('u1')).rejects.toMatchObject({ code: 'invalid_response', status: 200 } satisfies Partial<ApiError>)
+  })
 })

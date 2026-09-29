@@ -56,7 +56,7 @@ export const AccountMenu = ({ variant }: AccountMenuProps) => {
         disabled={busy}
         aria-busy={busy}
         aria-label={busy ? '正在退出登录' : '退出登录'}
-      >{busy ? '正在退出登录' : '退出登录'}</button>
+      >{busy ? (variant === 'mobile' ? '正在退出' : '正在退出登录') : (variant === 'mobile' ? '退出' : '退出登录')}</button>
     </div>
     {error !== null ? <p className="account-menu__error" role="status" aria-live="polite">{error}</p> : null}
   </section>

@@ -160,9 +160,9 @@ describe('AuthProvider', () => {
     expect(cleanup).toHaveBeenLastCalledWith('u1')
   })
 
-  it('clears state and calls cleanup once after successful or failed logout', async () => {
+  it('clears state and calls cleanup once after successful logout', async () => {
     const cleanup = vi.fn()
-    const client = fakeClient({ logout: vi.fn().mockRejectedValue(new TypeError('offline')) })
+    const client = fakeClient({ logout: vi.fn().mockResolvedValue(undefined) })
     const ui = userEvent.setup()
     render(<AuthProvider client={client as never} onSessionCleared={cleanup}><Probe /></AuthProvider>)
     await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('authenticated'))
@@ -173,9 +173,9 @@ describe('AuthProvider', () => {
     expect(window.localStorage.getItem(ACCOUNT_CACHE_KEY)).toBeNull()
   })
 
-  it('preserves the logout failure after its cleanup completes', async () => {
+  it('preserves authenticated state after a logout failure and allows a successful retry', async () => {
     const failure = new Error('logout offline')
-    const client = fakeClient({ logout: vi.fn().mockRejectedValue(failure) })
+    const client = fakeClient({ logout: vi.fn().mockRejectedValueOnce(failure).mockResolvedValueOnce(undefined) })
     let invokeLogout!: () => Promise<void>
     const Capture = () => {
       const auth = useAuth()
@@ -184,8 +184,39 @@ describe('AuthProvider', () => {
     }
     render(<AuthProvider client={client as never}><Capture /></AuthProvider>)
     await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('authenticated'))
-    await expect(invokeLogout()).rejects.toBe(failure)
+    await act(async () => { await expect(invokeLogout()).rejects.toBe(failure) })
+    expect(screen.getByTestId('kind')).toHaveTextContent('authenticated')
+    expect(screen.getByTestId('user-id')).toHaveTextContent('u1')
+    expect(screen.getByTestId('error')).toHaveTextContent('账号状态暂时无法确认')
+    await expect(invokeLogout()).resolves.toBeUndefined()
     await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('signed-out'))
+    expect(screen.getByTestId('error')).toBeEmptyDOMElement()
+  })
+
+  it('does not let a logout-owned auth invalidation clear the retryable session', async () => {
+    let listener: ((code: 'unauthorized') => void) | undefined
+    const transport = {
+      request: vi.fn(),
+      onAuthInvalidated: vi.fn((fn) => { listener = fn; return () => undefined }),
+    }
+    const request = deferred<void>()
+    const client = fakeClient({ logout: vi.fn().mockReturnValue(request.promise) })
+    let invokeLogout!: () => Promise<void>
+    const Capture = () => {
+      invokeLogout = useAuth().actions.logout
+      return <Probe />
+    }
+    render(<AuthProvider client={client as never} transport={transport as never}><Capture /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('authenticated'))
+    const logout = invokeLogout()
+    await waitFor(() => expect(client.logout).toHaveBeenCalledTimes(1))
+    act(() => listener?.('unauthorized'))
+    await act(async () => { await Promise.resolve() })
+    expect(client.session).toHaveBeenCalledTimes(1)
+    request.reject(new ApiError(401, 'unauthorized', '登录已过期'))
+    await act(async () => { await expect(logout).rejects.toBeInstanceOf(ApiError) })
+    expect(screen.getByTestId('kind')).toHaveTextContent('authenticated')
+    expect(screen.getByTestId('user-id')).toHaveTextContent('u1')
   })
 
   it('uses strict unexpired cache only for a TypeError network bootstrap failure', async () => {
@@ -273,6 +304,22 @@ describe('AuthProvider', () => {
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('suspended'))
     act(() => listener?.('unauthorized'))
     await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('signed-out'))
+  })
+
+  it('refreshes the session after an admin-forbidden transport invalidation', async () => {
+    let listener: ((code: 'admin_forbidden') => void) | undefined
+    const transport = { request: vi.fn(), onAuthInvalidated: vi.fn((fn) => { listener = fn; return () => undefined }) }
+    const admin = { ...user, id: 'admin-1', role: 'admin' as const }
+    const suspendedAdmin = { ...admin, status: 'suspended' as const, rejectionReason: '管理员已停用' }
+    const session = vi.fn()
+      .mockResolvedValueOnce({ user: admin, expiresAt: future })
+      .mockResolvedValueOnce({ user: suspendedAdmin, expiresAt: future })
+    const client = fakeClient({ session })
+    render(<AuthProvider client={client as never} transport={transport as never}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('approved'))
+    act(() => listener?.('admin_forbidden'))
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('suspended'))
+    expect(client.session).toHaveBeenCalledTimes(2)
   })
 
   it('revalidates unauthorized events so an old account response cannot clear a newer account', async () => {

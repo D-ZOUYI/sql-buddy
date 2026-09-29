@@ -155,13 +155,13 @@ export const AuthProvider = ({
   const sessionSequenceRef = useRef(0)
   const notifiedSessionsRef = useRef(new Set<string>())
   const mutationGenerationRef = useRef(0)
-  const selfInvalidatedGenerationRef = useRef<number | null>(null)
   const operationChainRef = useRef<Promise<unknown>>(Promise.resolve())
   const mutationChainRef = useRef<Promise<unknown>>(Promise.resolve())
   const cacheGenerationRef = useRef(0)
   const refreshPromiseRef = useRef<Promise<void> | null>(null)
   const refreshRef = useRef<() => Promise<void>>(() => Promise.resolve())
   const unauthorizedCheckRef = useRef<Promise<void> | null>(null)
+  const logoutPendingRef = useRef(false)
 
   const publish = useCallback((next: AuthState) => {
     stateRef.current = next
@@ -286,11 +286,7 @@ export const AuthProvider = ({
       try {
         return await task(generation)
       } catch (caught) {
-        const preservedOwnInvalidation = selfInvalidatedGenerationRef.current === generation
-          && mutationGenerationRef.current === generation + 1
-          && mountedRef.current
-        if (selfInvalidatedGenerationRef.current === generation) selfInvalidatedGenerationRef.current = null
-        if (!preservedOwnInvalidation && (generation !== mutationGenerationRef.current || !mountedRef.current)) {
+        if (generation !== mutationGenerationRef.current || !mountedRef.current) {
           throw new AuthOperationSupersededError()
         }
         if (mountedRef.current && generation === mutationGenerationRef.current && !(caught instanceof AuthOperationSupersededError)) {
@@ -468,29 +464,22 @@ export const AuthProvider = ({
     const previousKey = sessionKeyRef.current
     const previousId = currentUserRef.current?.id ?? null
     return runMutation(async (generation) => {
-      let failed = false
-      let ownInvalidation = false
+      logoutPendingRef.current = true
       try {
         await clientRef.current.logout()
-      } catch (caught) {
-        failed = true
-        throw caught
-      } finally {
-        // A refresh can start after logout is invoked but before its request
-        // settles. Invalidate only this logout's generation; a newer queued
-        // mutation must remain authoritative and run normally afterward.
-        if (mutationGenerationRef.current === generation) {
-          ownInvalidation = true
-          mutationGenerationRef.current += 1
-          if (failed) selfInvalidatedGenerationRef.current = generation
-        }
+        // A refresh or newer mutation may have superseded this request while
+        // the server was processing it. Only the current successful logout may
+        // clear the active identity and notify progress cleanup.
+        if (!mountedRef.current || mutationGenerationRef.current !== generation) throw new AuthOperationSupersededError()
+        mutationGenerationRef.current += 1
         sessionKeyRef.current = null
         currentUserRef.current = null
         clearCache()
         publish({ kind: 'signed-out' })
         notifyCleared(previousKey, previousId)
+      } finally {
+        logoutPendingRef.current = false
       }
-      if (!mountedRef.current || !ownInvalidation) throw new AuthOperationSupersededError()
     })
   }, [clearCache, notifyCleared, publish, runMutation])
 
@@ -530,9 +519,12 @@ export const AuthProvider = ({
     const subscribedTransport = resources.transport
     if (subscribedTransport === null) return undefined
     const unsubscribe = subscribedTransport.onAuthInvalidated((code) => {
+      // The logout request owns any auth invalidation it may emit. A failed
+      // request must remain retryable with the current local identity intact.
+      if (logoutPendingRef.current) return
       if (code === 'unauthorized') {
         void revalidateUnauthorized().catch(() => undefined)
-      } else if (currentUserRef.current !== null) {
+      } else if ((code === 'account_not_approved' || code === 'admin_forbidden') && currentUserRef.current !== null) {
         void refreshRef.current().catch(() => undefined)
       }
     })

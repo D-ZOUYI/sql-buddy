@@ -60,6 +60,7 @@ describe('AppShell', () => {
     expect(await screen.findByTestId('account-menu')).toHaveAttribute('data-variant', 'mobile')
     expect(shell?.querySelectorAll('[data-testid="account-menu"]')).toHaveLength(1)
     expect(shell?.querySelector('.growth-status--compact')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '退出登录' })).toHaveTextContent('退出')
     expect(globalCss).toContain('--focus-account-lane')
     expect(globalCss).toMatch(/\.app-shell\[data-focus-mode\] \.app-shell__main \{[^}]*padding-top: var\(--focus-account-lane\);/)
     expect(globalCss).toMatch(/@media \(min-width: 681px\) and \(max-width: 1024px\)/)
