@@ -22,7 +22,7 @@ describe('admin API', () => {
   })
 
   it('uses exact action envelopes and sends required reasons as JSON', async () => {
-    const approved = { ...user, status: 'approved' as const }
+    const approved = { ...user, id: 'u/1', status: 'approved' as const }
     const transport = transportFor({ user: approved })
     const api = createAdminApi(transport)
 
@@ -46,7 +46,7 @@ describe('admin API', () => {
   })
 
   it('calls detail, approve, suspend and restore on their exact routes and bodies', async () => {
-    const approved = { ...user, status: 'approved' as const, rejectionReason: null }
+    const approved = { ...user, id: 'u/1', status: 'approved' as const, rejectionReason: null }
     const suspended = { ...approved, status: 'suspended' as const, rejectionReason: '核查' }
     const transport = transportFor({ user: approved, audit: [] })
     transport.request = vi.fn()
@@ -67,5 +67,26 @@ describe('admin API', () => {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason: '核查' }),
     })
     expect(transport.request).toHaveBeenNthCalledWith(4, '/api/admin/users/u%2F1/restore', { method: 'POST' })
+  })
+
+  it('rejects valid envelopes whose user id differs from the requested id', async () => {
+    const mismatched = { ...user, id: 'other-user' }
+    const transport = transportFor({ user: mismatched, audit: [] })
+    const api = createAdminApi(transport)
+    const expectedError = { code: 'invalid_response', status: 200 } satisfies Partial<ApiError>
+
+    await expect(api.detail('u1')).rejects.toMatchObject(expectedError)
+
+    for (const action of ['approve', 'reject', 'suspend', 'restore'] as const) {
+      transport.request = vi.fn().mockResolvedValue({ user: mismatched })
+      const promise = action === 'approve'
+        ? api.approve('u1')
+        : action === 'reject'
+          ? api.reject('u1', '资料不足')
+          : action === 'suspend'
+            ? api.suspend('u1', '暂停核查')
+            : api.restore('u1')
+      await expect(promise).rejects.toMatchObject(expectedError)
+    }
   })
 })

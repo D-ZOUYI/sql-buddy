@@ -24,13 +24,13 @@ const readList = (value: unknown): readonly AdminUser[] => {
   return value.users
 }
 
-const readDetail = (value: unknown): AdminDetail => {
-  if (!isAdminDetailEnvelope(value)) throw invalidResponse()
+const readDetail = (value: unknown, expectedUserId: string): AdminDetail => {
+  if (!isAdminDetailEnvelope(value) || value.user.id !== expectedUserId) throw invalidResponse()
   return value
 }
 
-const readAction = (value: unknown): AdminUser => {
-  if (!isAdminActionEnvelope(value)) throw invalidResponse()
+const readAction = (value: unknown, expectedUserId: string): AdminUser => {
+  if (!isAdminActionEnvelope(value) || value.user.id !== expectedUserId) throw invalidResponse()
   return value.user
 }
 
@@ -45,18 +45,18 @@ export const createAdminApi = (transport: ApiTransport): AdminApi => ({
     return readList(await transport.request<unknown>(path))
   },
   async detail(userId) {
-    return readDetail(await transport.request<unknown>(pathForUser(userId)))
+    return readDetail(await transport.request<unknown>(pathForUser(userId)), userId)
   },
   async approve(userId) {
-    return readAction(await transport.request<unknown>(pathForUser(userId, 'approve'), { method: 'POST' }))
+    return readAction(await transport.request<unknown>(pathForUser(userId, 'approve'), { method: 'POST' }), userId)
   },
   async reject(userId, reason) {
-    return readAction(await transport.request<unknown>(pathForUser(userId, 'reject'), jsonInit({ reason })))
+    return readAction(await transport.request<unknown>(pathForUser(userId, 'reject'), jsonInit({ reason })), userId)
   },
   async suspend(userId, reason) {
-    return readAction(await transport.request<unknown>(pathForUser(userId, 'suspend'), jsonInit({ reason })))
+    return readAction(await transport.request<unknown>(pathForUser(userId, 'suspend'), jsonInit({ reason })), userId)
   },
   async restore(userId) {
-    return readAction(await transport.request<unknown>(pathForUser(userId, 'restore'), { method: 'POST' }))
+    return readAction(await transport.request<unknown>(pathForUser(userId, 'restore'), { method: 'POST' }), userId)
   },
 })

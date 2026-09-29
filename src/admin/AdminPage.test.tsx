@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../auth/AuthProvider'
 import type { AccountUser } from '../auth/types'
+import type { ApiTransport } from '../api/client'
 import { AdminPage } from './AdminPage'
+import { createAdminApi } from './api'
 import type { AdminApi, AdminDetail, AdminUser } from './types'
 
 const expiry = '2099-01-01T00:00:00.000Z'
@@ -196,5 +198,50 @@ describe('AdminPage', () => {
     fireEvent.keyDown(dialog, { key: 'Escape' })
     expect(trigger).toHaveFocus()
     expect(detail).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps a mismatched detail open as a retryable error without showing the wrong user', async () => {
+    const transport = {
+      request: vi.fn()
+        .mockResolvedValueOnce({ users: [pendingApplicant] })
+        .mockResolvedValueOnce({ user: { ...pendingApplicant, id: 'wrong-user' }, audit })
+        .mockResolvedValueOnce({ user: pendingApplicant, audit }),
+      onAuthInvalidated: vi.fn(() => () => undefined),
+    } as unknown as ApiTransport
+    const api = createAdminApi(transport)
+    const user = userEvent.setup()
+    renderAdminPage(api)
+
+    const trigger = await screen.findByRole('button', { name: '查看待审核用户详情' })
+    await user.click(trigger)
+    expect(await screen.findByRole('alert')).toHaveTextContent('详情暂时无法加载')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByText('wrong-user')).not.toBeInTheDocument()
+    expect(screen.queryByText(/已加载/)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '重试' }))
+    const dialog = await screen.findByRole('dialog', { name: '待审核用户详情' })
+    expect(within(dialog).getByText('想系统学习查询优化')).toBeInTheDocument()
+    expect(transport.request).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps a mismatched mutation in the review dialog without updating or announcing a wrong row', async () => {
+    const transport = {
+      request: vi.fn()
+        .mockResolvedValueOnce({ users: [pendingApplicant] })
+        .mockResolvedValueOnce({ user: { ...pendingApplicant, id: 'wrong-user', status: 'approved', rejectionReason: null } }),
+      onAuthInvalidated: vi.fn(() => () => undefined),
+    } as unknown as ApiTransport
+    const api = createAdminApi(transport)
+    const user = userEvent.setup()
+    renderAdminPage(api)
+
+    await user.click(await screen.findByRole('button', { name: '通过 待审核用户' }))
+    await user.click(screen.getByRole('button', { name: '确认通过' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('服务器返回的数据无效')
+    expect(screen.getByRole('dialog', { name: '通过申请' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '通过 待审核用户' })).toBeInTheDocument()
+    expect(screen.queryByText('已通过待审核用户')).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: '已通过待审核用户' })).not.toBeInTheDocument()
   })
 })
