@@ -82,4 +82,63 @@ describe('SQLite database foundation', () => {
       WHERE type = 'table' AND name = 'schema_migrations'
     `).get()).toEqual({ count: 0 })
   })
+
+  it('rejects a deceptive v1 marker when constraints and index columns are malformed', () => {
+    const database = openDatabase(':memory:')
+    openDatabases.push(database)
+    database.exec(`
+      CREATE TABLE schema_migrations (
+        version INTEGER PRIMARY KEY,
+        applied_at TEXT NOT NULL
+      );
+      CREATE TABLE users (
+        id TEXT PRIMARY KEY NOT NULL,
+        username_display TEXT NOT NULL,
+        username_key TEXT NOT NULL,
+        password_salt TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL,
+        status TEXT NOT NULL,
+        application_reason TEXT NOT NULL,
+        rejection_reason TEXT,
+        created_at TEXT NOT NULL,
+        application_submitted_at TEXT NOT NULL,
+        status_updated_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE sessions (
+        id TEXT PRIMARY KEY NOT NULL,
+        user_id TEXT NOT NULL,
+        token_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT
+      );
+      CREATE TABLE progress_snapshots (
+        user_id TEXT PRIMARY KEY NOT NULL,
+        schema_version INTEGER NOT NULL,
+        revision INTEGER NOT NULL,
+        payload_json TEXT NOT NULL,
+        import_choice TEXT,
+        import_decided_at TEXT,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE review_audit (
+        id TEXT PRIMARY KEY NOT NULL,
+        actor_user_id TEXT NOT NULL,
+        target_user_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        reason TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX sessions_user_id_idx ON sessions(token_hash);
+      CREATE INDEX review_audit_target_idx ON review_audit(created_at);
+      INSERT INTO schema_migrations(version, applied_at)
+      VALUES (1, '2026-09-28T08:00:00.000Z');
+    `)
+
+    expect(() => migrateDatabase(database)).toThrow('incomplete_schema')
+    expect(database.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get()).toEqual({ count: 1 })
+    expect(database.prepare('PRAGMA index_info(sessions_user_id_idx)').all().map((row) => row.name)).toEqual(['token_hash'])
+  })
 })
