@@ -101,15 +101,186 @@ function assertChoice(value: unknown): asserts value is ProgressImportChoice {
   if (value !== 'local' && value !== 'cloud') throw new ProgressDomainError('invalid_import_choice')
 }
 
-function assertProgressState(value: unknown): asserts value is ProgressState {
-  let valid = false
-  try { valid = isProgressStateV2(value) } catch { valid = false }
-  if (!valid) throw new ProgressDomainError('invalid_progress_state')
+type UnknownRecord = Record<string, unknown>
+
+const ROOT_KEYS = [
+  'version', 'revision', 'questions', 'challenges', 'mistakes', 'lastRoute',
+  'legacyXp', 'xp', 'gems', 'freezes', 'ledger', 'activity', 'streak',
+  'cycleId', 'lastLearningDate', 'activatedOn', 'lastObservedDate', 'settledThrough',
+] as const
+
+const QUESTION_KEYS = ['attempts', 'completed', 'firstCompletedOn', 'earnedXp', 'submissionsByDate'] as const
+const CHALLENGE_KEYS = ['completed', 'completedOn'] as const
+const MISTAKE_KEYS = ['status', 'firstErrorOn', 'lastErrorOn', 'masteredOn'] as const
+const ACTIVITY_KEYS = ['kind', 'source'] as const
+const LEDGER_REQUIRED_KEYS = ['key', 'kind', 'date', 'xp', 'gems', 'freezes'] as const
+const LEDGER_ALLOWED_KEYS = [...LEDGER_REQUIRED_KEYS, 'subject', 'cycleId', 'milestoneDays'] as const
+const SUBJECT_KEYS = ['kind', 'id'] as const
+
+const isPlainRecord = (value: unknown): value is UnknownRecord => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+const enumerableKeys = (value: UnknownRecord): string[] | null => {
+  const ownKeys = Reflect.ownKeys(value)
+  if (ownKeys.some((key) => typeof key !== 'string' || !Object.prototype.propertyIsEnumerable.call(value, key))) {
+    return null
+  }
+  return Object.keys(value)
+}
+
+const hasExactKeys = (value: unknown, expected: readonly string[]): value is UnknownRecord => {
+  if (!isPlainRecord(value)) return false
+  const keys = enumerableKeys(value)
+  if (keys === null || keys.length !== expected.length) return false
+  const expectedKeys = new Set(expected)
+  return keys.every((key) => expectedKeys.has(key))
+}
+
+const hasAllowedKeys = (
+  value: unknown,
+  required: readonly string[],
+  allowed: readonly string[],
+): value is UnknownRecord => {
+  if (!isPlainRecord(value)) return false
+  const keys = enumerableKeys(value)
+  if (keys === null) return false
+  const allowedKeys = new Set(allowed)
+  return keys.every((key) => allowedKeys.has(key))
+    && required.every((key) => keys.includes(key))
+}
+
+const projectDictionary = <T>(
+  value: unknown,
+  project: (item: unknown) => T | null,
+): Record<string, T> | null => {
+  if (!isPlainRecord(value) || enumerableKeys(value) === null) return null
+  const result: Record<string, T> = {}
+  for (const [key, item] of Object.entries(value)) {
+    const projected = project(item)
+    if (projected === null) return null
+    result[key] = projected
+  }
+  return result
+}
+
+const projectNumberDictionary = (value: unknown): Record<string, number> | null => (
+  projectDictionary(value, (item) => typeof item === 'number' ? item : null)
+)
+
+const projectQuestion = (value: unknown): UnknownRecord | null => {
+  if (!hasExactKeys(value, QUESTION_KEYS)) return null
+  const question = value as UnknownRecord
+  const submissionsByDate = projectNumberDictionary(question.submissionsByDate)
+  if (submissionsByDate === null) return null
+  return {
+    attempts: question.attempts,
+    completed: question.completed,
+    firstCompletedOn: question.firstCompletedOn,
+    earnedXp: question.earnedXp,
+    submissionsByDate,
+  }
+}
+
+const projectChallenge = (value: unknown): UnknownRecord | null => {
+  if (!hasExactKeys(value, CHALLENGE_KEYS)) return null
+  const challenge = value as UnknownRecord
+  return { completed: challenge.completed, completedOn: challenge.completedOn }
+}
+
+const projectMistake = (value: unknown): UnknownRecord | null => {
+  if (!hasExactKeys(value, MISTAKE_KEYS)) return null
+  const mistake = value as UnknownRecord
+  return {
+    status: mistake.status,
+    firstErrorOn: mistake.firstErrorOn,
+    lastErrorOn: mistake.lastErrorOn,
+    masteredOn: mistake.masteredOn,
+  }
+}
+
+const projectSubject = (value: unknown): UnknownRecord | null => {
+  if (!hasExactKeys(value, SUBJECT_KEYS)) return null
+  const subject = value as UnknownRecord
+  return { kind: subject.kind, id: subject.id }
+}
+
+const projectLedgerEntry = (value: unknown): UnknownRecord | null => {
+  if (!hasAllowedKeys(value, LEDGER_REQUIRED_KEYS, LEDGER_ALLOWED_KEYS)) return null
+  const entry = value as UnknownRecord
+  const projected: UnknownRecord = {
+    key: entry.key,
+    kind: entry.kind,
+    date: entry.date,
+    xp: entry.xp,
+    gems: entry.gems,
+    freezes: entry.freezes,
+  }
+  if (entry.subject !== undefined) {
+    const subject = projectSubject(entry.subject)
+    if (subject === null) return null
+    projected.subject = subject
+  }
+  if (entry.cycleId !== undefined) projected.cycleId = entry.cycleId
+  if (entry.milestoneDays !== undefined) projected.milestoneDays = entry.milestoneDays
+  return projected
+}
+
+const projectActivity = (value: unknown): UnknownRecord | null => {
+  if (!hasExactKeys(value, ACTIVITY_KEYS)) return null
+  const activity = value as UnknownRecord
+  return { kind: activity.kind, source: activity.source }
+}
+
+const canonicalizeProgressState = (value: unknown): ProgressState | null => {
+  try {
+    if (!isProgressStateV2(value) || !hasExactKeys(value, ROOT_KEYS)) return null
+    const state = value as UnknownRecord
+    const questions = projectDictionary(state.questions, projectQuestion)
+    const challenges = projectDictionary(state.challenges, projectChallenge)
+    const mistakes = projectDictionary(state.mistakes, projectMistake)
+    const ledger = projectDictionary(state.ledger, projectLedgerEntry)
+    const activity = projectDictionary(state.activity, projectActivity)
+    if (questions === null || challenges === null || mistakes === null || ledger === null || activity === null) {
+      return null
+    }
+    return {
+      version: state.version,
+      revision: state.revision,
+      questions,
+      challenges,
+      mistakes,
+      lastRoute: state.lastRoute,
+      legacyXp: state.legacyXp,
+      xp: state.xp,
+      gems: state.gems,
+      freezes: state.freezes,
+      ledger,
+      activity,
+      streak: state.streak,
+      cycleId: state.cycleId,
+      lastLearningDate: state.lastLearningDate,
+      activatedOn: state.activatedOn,
+      lastObservedDate: state.lastObservedDate,
+      settledThrough: state.settledThrough,
+    } as unknown as ProgressState
+  } catch {
+    return null
+  }
+}
+
+const assertProgressState = (value: unknown): ProgressState => {
+  const canonical = canonicalizeProgressState(value)
+  if (canonical === null) throw new ProgressDomainError('invalid_progress_state')
+  return canonical
 }
 
 const serializeProgressState = (state: ProgressState): string => {
+  const canonical = assertProgressState(state)
   let payload: string | undefined
-  try { payload = JSON.stringify(state) } catch { throw new ProgressDomainError('invalid_progress_state') }
+  try { payload = JSON.stringify(canonical) } catch { throw new ProgressDomainError('invalid_progress_state') }
   if (typeof payload !== 'string') throw new ProgressDomainError('invalid_progress_state')
   if (Buffer.byteLength(payload, 'utf8') > MAX_PROGRESS_PAYLOAD_BYTES) {
     throw new ProgressDomainError('progress_too_large')
@@ -125,12 +296,11 @@ const parseStoredSnapshot = (snapshot: ProgressSnapshotRecord): ProgressState =>
   try { value = JSON.parse(snapshot.payloadJson) as unknown } catch {
     throw new ProgressDomainError('invalid_progress_snapshot')
   }
-  let valid = false
-  try { valid = isProgressStateV2(value) } catch { valid = false }
-  if (!valid || (value as ProgressState).revision !== snapshot.revision) {
+  const canonical = canonicalizeProgressState(value)
+  if (canonical === null || canonical.revision !== snapshot.revision) {
     throw new ProgressDomainError('invalid_progress_snapshot')
   }
-  return value as ProgressState
+  return canonical
 }
 
 const envelope = (
@@ -198,13 +368,12 @@ export const createProgressService = (dependencies: ProgressServiceDependencies)
   const save = (userId: string, baseRevision: number, candidate: unknown): ProgressEnvelope => run(() => {
     assertApproved(userId)
     assertBaseRevision(baseRevision)
-    assertProgressState(candidate)
+    const candidateState = assertProgressState(candidate)
     return withTransaction(database, () => {
       assertApproved(userId)
       const current = requireCurrent(userId)
       if (current.record.revision !== baseRevision) throw new ProgressDomainError('progress_conflict')
-      const next = { ...candidate, revision: current.record.revision + 1 } as ProgressState
-      assertProgressState(next)
+      const next = assertProgressState({ ...candidateState, revision: current.record.revision + 1 })
       const payloadJson = serializeProgressState(next)
       const now = readNow(clock).toISOString()
       const updated: ProgressSnapshotRecord = {
@@ -230,7 +399,7 @@ export const createProgressService = (dependencies: ProgressServiceDependencies)
     assertChoice(choice)
     if (choice === 'cloud' && candidate !== undefined) throw new ProgressDomainError('invalid_input')
     if (choice === 'local' && candidate === undefined) throw new ProgressDomainError('invalid_progress_state')
-    if (choice === 'local') assertProgressState(candidate)
+    const candidateState = choice === 'local' ? assertProgressState(candidate) : null
 
     return withTransaction(database, () => {
       assertApproved(userId)
@@ -243,9 +412,7 @@ export const createProgressService = (dependencies: ProgressServiceDependencies)
       let next = current.state
       let payloadJson = current.record.payloadJson
       if (choice === 'local') {
-        assertProgressState(candidate)
-        next = { ...candidate, revision: current.record.revision + 1 } as ProgressState
-        assertProgressState(next)
+        next = assertProgressState({ ...candidateState, revision: current.record.revision + 1 })
         payloadJson = serializeProgressState(next)
       }
       const now = readNow(clock).toISOString()
@@ -278,8 +445,7 @@ export const createProgressService = (dependencies: ProgressServiceDependencies)
       if (current.record.revision !== baseRevision) throw new ProgressDomainError('progress_conflict')
       const now = readNow(clock)
       const initial = createInitialProgress(beijingDate(now))
-      const next = { ...initial, revision: current.record.revision + 1 } as ProgressState
-      assertProgressState(next)
+      const next = assertProgressState({ ...initial, revision: current.record.revision + 1 })
       const updated: ProgressSnapshotRecord = {
         ...current.record,
         schemaVersion: 2,
