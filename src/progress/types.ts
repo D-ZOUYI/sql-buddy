@@ -61,6 +61,18 @@ export interface ProgressPersistence {
   readonly persistent: boolean
 }
 
+export type ProgressWriteErrorCode = 'offline_readonly' | 'progress_conflict'
+
+export class ProgressWriteError extends Error {
+  readonly code: ProgressWriteErrorCode
+
+  constructor(code: ProgressWriteErrorCode) {
+    super(code)
+    this.name = 'ProgressWriteError'
+    this.code = code
+  }
+}
+
 export type ProgressActionResult =
   | { readonly accepted: true; readonly state: ProgressState; readonly receipt: RewardReceipt | null }
   | { readonly accepted: false; readonly state: ProgressState; readonly reason: 'invalid-action' | 'clock-backward' }

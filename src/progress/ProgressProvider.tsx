@@ -5,6 +5,7 @@ import { settleStreak } from './growth/streak'
 import { finishChallenge, recordHint, submitProgress } from './rules'
 import { PROGRESS_STORAGE_KEY, createProgressStorage } from './storage'
 import { createProgressCoordinator, type LockLike, type ProgressCoordinator } from './transactions'
+import { ProgressWriteError } from './types'
 import type {
   ProgressActionResult, ProgressPersistence, ProgressState, PurchaseActionResult, StorageLike,
 } from './types'
@@ -26,18 +27,23 @@ export interface ProgressContextValue {
   readonly persistencePending: boolean
   readonly persistenceWarning: boolean
   readonly clockWarning: boolean
+  readonly readOnly: boolean
+  readonly actionError: string | null
+}
+
+export interface ProgressProviderResources {
+  readonly initial: ProgressPersistence
+  readonly coordinator: ProgressCoordinator
+  readonly writable: boolean
 }
 
 export interface ProgressProviderProps {
   readonly children: ReactNode
   readonly storage?: StorageLike
+  /** Stable remote/local transaction resources; remount to switch identity or write mode. */
+  readonly resources?: ProgressProviderResources
   /** A UI-boundary clock; rules receive its Beijing date and never read time themselves. */
   readonly clock?: () => Date
-}
-
-interface ProviderResources {
-  readonly coordinator: ProgressCoordinator
-  readonly initial: ProgressPersistence
 }
 
 const ProgressContext = createContext<ProgressContextValue | null>(null)
@@ -71,27 +77,39 @@ const settleAction = (state: ProgressState, today: string): ProgressActionResult
   }
 }
 
-export const ProgressProvider = ({ children, storage, clock = defaultClock }: ProgressProviderProps) => {
+const actionErrorCode = (error: unknown): string => {
+  if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') return error.code
+  if (error instanceof Error && error.message.trim() !== '') return error.message
+  return 'unknown'
+}
+
+export const ProgressProvider = ({ children, storage, resources, clock = defaultClock }: ProgressProviderProps) => {
   const clockRef = useRef(clock)
   clockRef.current = clock
-  const resourcesRef = useRef<ProviderResources | null>(null)
+  const resourcesRef = useRef<ProgressProviderResources | null>(null)
   if (resourcesRef.current === null) {
-    const adapter = storage ?? defaultStorage()
-    const today = beijingDate(clock())
-    const store = createProgressStorage(adapter, () => clockRef.current().getTime(), () => beijingDate(clockRef.current()))
-    resourcesRef.current = {
-      initial: store.load(today),
-      coordinator: createProgressCoordinator(
-        store,
-        storage === undefined ? defaultLock() : null,
-        storage === undefined && adapter !== undefined,
-      ),
+    if (resources !== undefined) {
+      resourcesRef.current = resources
+    } else {
+      const adapter = storage ?? defaultStorage()
+      const today = beijingDate(clock())
+      const store = createProgressStorage(adapter, () => clockRef.current().getTime(), () => beijingDate(clockRef.current()))
+      resourcesRef.current = {
+        initial: store.load(today),
+        coordinator: createProgressCoordinator(
+          store,
+          storage === undefined ? defaultLock() : null,
+          storage === undefined && adapter !== undefined,
+        ),
+        writable: true,
+      }
     }
   }
-  const { coordinator, initial } = resourcesRef.current
+  const { coordinator, initial, writable } = resourcesRef.current
   const [persistence, setPersistence] = useState<ProgressPersistence>(initial)
   const [pendingCount, setPendingCount] = useState(0)
   const [clockWarning, setClockWarning] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
   const mountedRef = useRef(true)
 
   const begin = useCallback(() => {
@@ -103,15 +121,25 @@ export const ProgressProvider = ({ children, storage, clock = defaultClock }: Pr
   const publish = useCallback((next: ProgressPersistence) => {
     if (mountedRef.current) setPersistence(next)
   }, [])
+  const ensureWritable = useCallback(() => {
+    if (writable) return
+    const error = new ProgressWriteError('offline_readonly')
+    if (mountedRef.current) setActionError(error.code)
+    throw error
+  }, [writable])
   const observe = useCallback((result: ProgressActionResult) => {
     if (!mountedRef.current) return
-    if (result.accepted) setClockWarning(false)
+    if (result.accepted) {
+      setClockWarning(false)
+      setActionError(null)
+    }
     else if (result.reason === 'clock-backward') setClockWarning(true)
   }, [])
 
   const runAction = useCallback(async (
     reduce: (latest: ProgressState, today: string) => ProgressActionResult,
   ): Promise<ProgressActionResult> => {
+    ensureWritable()
     const today = beijingDate(clockRef.current())
     begin()
     try {
@@ -125,10 +153,13 @@ export const ProgressProvider = ({ children, storage, clock = defaultClock }: Pr
       publish(outcome)
       observe(result)
       return result
+    } catch (error) {
+      if (mountedRef.current) setActionError(actionErrorCode(error))
+      throw error
     } finally {
       end()
     }
-  }, [begin, coordinator, end, observe, publish])
+  }, [begin, coordinator, end, ensureWritable, observe, publish])
 
   const submit = useCallback((questionId: string, correct: boolean) => runAction((state, today) =>
     submitProgress(state, { questionId, correct, localDate: today })), [runAction])
@@ -152,6 +183,7 @@ export const ProgressProvider = ({ children, storage, clock = defaultClock }: Pr
   const settle = useCallback(() => runAction(settleAction), [runAction])
 
   const purchaseFreeze = useCallback(async (actionId: string): Promise<PurchaseActionResult> => {
+    ensureWritable()
     const today = beijingDate(clockRef.current())
     begin()
     try {
@@ -161,37 +193,52 @@ export const ProgressProvider = ({ children, storage, clock = defaultClock }: Pr
         return { state, result: purchased }
       })
       publish(outcome)
-      if (mountedRef.current) setClockWarning(false)
+      if (mountedRef.current) {
+        setClockWarning(false)
+        setActionError(null)
+      }
       return { ...outcome.result, state: outcome.state }
     } catch (error) {
       if (error instanceof Error && error.message === 'clock-backward' && mountedRef.current) setClockWarning(true)
+      if (mountedRef.current) setActionError(actionErrorCode(error))
       throw error
     } finally {
       end()
     }
-  }, [begin, coordinator, end, publish])
+  }, [begin, coordinator, end, ensureWritable, publish])
 
   const actions = useMemo<ProgressActions>(() => ({
     submit, hint, completeChallenge, purchaseFreeze, setLastRoute, settle,
   }), [completeChallenge, hint, purchaseFreeze, setLastRoute, settle, submit])
 
   const reset = useCallback(async () => {
+    ensureWritable()
     const today = beijingDate(clockRef.current())
     begin()
     try {
       const result = await coordinator.reset(today)
       publish(result)
-      if (mountedRef.current) setClockWarning(false)
+      if (mountedRef.current) {
+        setClockWarning(false)
+        setActionError(null)
+      }
+    } catch (error) {
+      if (mountedRef.current) setActionError(actionErrorCode(error))
+      throw error
     } finally {
       end()
     }
-  }, [begin, coordinator, end, publish])
+  }, [begin, coordinator, end, ensureWritable, publish])
 
   const reload = useCallback(async () => {
     const today = beijingDate(clockRef.current())
     begin()
     try {
       publish(await coordinator.reload(today))
+      if (mountedRef.current) setActionError(null)
+    } catch (error) {
+      if (mountedRef.current) setActionError(actionErrorCode(error))
+      throw error
     } finally {
       end()
     }
@@ -199,20 +246,28 @@ export const ProgressProvider = ({ children, storage, clock = defaultClock }: Pr
 
   useEffect(() => {
     mountedRef.current = true
-    void settle()
     let midnightTimer: ReturnType<typeof setTimeout> | undefined
     let cancelled = false
     const scheduleMidnight = () => {
-      if (cancelled) return
+      if (cancelled || !writable) return
       const delay = Math.max(25, millisecondsToMidnight(clockRef.current()) + 25)
-      midnightTimer = setTimeout(() => { void settle().finally(scheduleMidnight) }, delay)
+      midnightTimer = setTimeout(() => {
+        void settle().catch(() => undefined).finally(scheduleMidnight)
+      }, delay)
     }
-    const onVisibility = () => { if (document.visibilityState === 'visible') void settle() }
-    const onFocus = () => { void settle() }
-    const onStorage = (event: StorageEvent) => { if (event.key === PROGRESS_STORAGE_KEY) void reload() }
-    scheduleMidnight()
-    document.addEventListener('visibilitychange', onVisibility)
-    window.addEventListener('focus', onFocus)
+    const onVisibility = () => {
+      if (writable && document.visibilityState === 'visible') void settle().catch(() => undefined)
+    }
+    const onFocus = () => { if (writable) void settle().catch(() => undefined) }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === PROGRESS_STORAGE_KEY) void reload().catch(() => undefined)
+    }
+    if (writable) {
+      void settle().catch(() => undefined)
+      scheduleMidnight()
+      document.addEventListener('visibilitychange', onVisibility)
+      window.addEventListener('focus', onFocus)
+    }
     window.addEventListener('storage', onStorage)
     return () => {
       cancelled = true
@@ -222,7 +277,7 @@ export const ProgressProvider = ({ children, storage, clock = defaultClock }: Pr
       window.removeEventListener('focus', onFocus)
       window.removeEventListener('storage', onStorage)
     }
-  }, [reload, settle])
+  }, [reload, settle, writable])
 
   const value = useMemo<ProgressContextValue>(() => ({
     state: persistence.state,
@@ -232,7 +287,9 @@ export const ProgressProvider = ({ children, storage, clock = defaultClock }: Pr
     persistencePending: pendingCount > 0,
     persistenceWarning: !persistence.persistent,
     clockWarning,
-  }), [actions, clockWarning, pendingCount, persistence, reset])
+    readOnly: !writable,
+    actionError,
+  }), [actionError, actions, clockWarning, pendingCount, persistence, reset, writable])
 
   return <ProgressContext.Provider value={value}>{children}</ProgressContext.Provider>
 }

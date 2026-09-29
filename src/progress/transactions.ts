@@ -2,6 +2,8 @@ import { createInitialProgress } from './rules'
 import type { ProgressStorage } from './storage'
 import type { LocalDate, ProgressPersistence, ProgressState } from './types'
 
+export { ProgressWriteError, type ProgressWriteErrorCode } from './types'
+
 export const PROGRESS_LOCK_NAME = 'sql-buddy-progress-v2'
 
 export interface LockLike {

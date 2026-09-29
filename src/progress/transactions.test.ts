@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { purchaseFreeze } from './growth/shop'
 import { createInitialProgress, submitProgress } from './rules'
 import { PROGRESS_STORAGE_KEY, createProgressStorage } from './storage'
-import { createProgressCoordinator, type LockLike } from './transactions'
+import { createProgressCoordinator, ProgressWriteError, type LockLike } from './transactions'
 import type { ProgressState, StorageLike } from './types'
 
 class MemoryStorage implements StorageLike {
@@ -35,6 +35,12 @@ const lesson = (questionId: string, date = '2026-09-04') => (latest: ProgressSta
 }
 
 describe('progress transactions', () => {
+  it('exposes typed progress write errors', () => {
+    const error = new ProgressWriteError('offline_readonly')
+    expect(error).toBeInstanceOf(Error)
+    expect(error).toMatchObject({ code: 'offline_readonly' })
+  })
+
   it('serializes coordinators through one shared lock and reloads the latest revision', async () => {
     const adapter = new MemoryStorage()
     const lock = new SerialLock()

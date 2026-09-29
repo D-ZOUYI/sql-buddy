@@ -3,10 +3,11 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { ProgressProvider, useProgress } from './ProgressProvider'
+import { ProgressProvider, useProgress, type ProgressContextValue } from './ProgressProvider'
 import { createInitialProgress, submitProgress } from './rules'
 import { PROGRESS_STORAGE_KEY } from './storage'
-import type { ProgressActionResult, StorageLike } from './types'
+import type { ProgressActionResult, ProgressPersistence, StorageLike } from './types'
+import type { ProgressCoordinator } from './transactions'
 
 class MemoryStorage implements StorageLike {
   readonly entries = new Map<string, string>()
@@ -30,6 +31,24 @@ class SpyStorage extends MemoryStorage {
 
 class SaveThrowingStorage extends MemoryStorage {
   override setItem(_key: string, _value: string): void { throw new Error('save unavailable') }
+}
+
+const fakeCoordinator = (initial: ProgressPersistence) => {
+  const run = vi.fn()
+  const reset = vi.fn()
+  const reload = vi.fn().mockResolvedValue(initial)
+  const coordinator = { run, reset, reload } as unknown as ProgressCoordinator
+  return { coordinator, run, reset, reload }
+}
+
+let capturedProgress: ProgressContextValue | null = null
+const CapturingProbe = () => {
+  capturedProgress = useProgress()
+  return <>
+    <output data-testid="injected-read-only">{String(capturedProgress.readOnly)}</output>
+    <output data-testid="injected-action-error">{capturedProgress.actionError ?? ''}</output>
+    <output data-testid="injected-revision">{capturedProgress.state.revision}</output>
+  </>
 }
 
 const instant = (day: number) => new Date(`2026-09-${String(day).padStart(2, '0')}T04:00:00.000Z`)
@@ -81,6 +100,121 @@ const Probe = () => {
 }
 
 describe('ProgressProvider', () => {
+  it('uses injected resources and rejects every mutation before coordinator or reducer work when read-only', async () => {
+    const initial = { state: createInitialProgress('2026-09-28'), persistent: true }
+    const { coordinator, run, reset, reload } = fakeCoordinator(initial)
+    const reducer = vi.fn()
+    run.mockImplementation(async (_today: string, reduce: (state: typeof initial.state) => unknown) => {
+      reducer()
+      return { ...initial, result: reduce(initial.state) }
+    })
+    render(<ProgressProvider resources={{ initial, coordinator, writable: false }}><CapturingProbe /></ProgressProvider>)
+
+    expect(screen.getByTestId('injected-read-only')).toHaveTextContent('true')
+    await expect(capturedProgress?.actions.submit('filter-1', true)).rejects.toMatchObject({ code: 'offline_readonly' })
+    await expect(capturedProgress?.actions.hint('filter-1')).rejects.toMatchObject({ code: 'offline_readonly' })
+    await expect(capturedProgress?.actions.completeChallenge('filtering')).rejects.toMatchObject({ code: 'offline_readonly' })
+    await expect(capturedProgress?.actions.purchaseFreeze('offline-test')).rejects.toMatchObject({ code: 'offline_readonly' })
+    await expect(capturedProgress?.actions.setLastRoute('/chapter/filtering')).rejects.toMatchObject({ code: 'offline_readonly' })
+    await expect(capturedProgress?.actions.settle()).rejects.toMatchObject({ code: 'offline_readonly' })
+    await expect(capturedProgress?.reset()).rejects.toMatchObject({ code: 'offline_readonly' })
+
+    expect(run).not.toHaveBeenCalled()
+    expect(reset).not.toHaveBeenCalled()
+    expect(reducer).not.toHaveBeenCalled()
+    expect(screen.getByTestId('injected-revision')).toHaveTextContent('0')
+    await waitFor(() => expect(screen.getByTestId('injected-action-error')).toHaveTextContent('offline_readonly'))
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('allows reload while read-only and clears a previous write error without settling', async () => {
+    const initial = { state: createInitialProgress('2026-09-28'), persistent: true }
+    const refreshed = { ...initial, state: { ...initial.state, revision: 3, xp: 15 } }
+    const { coordinator, run, reload } = fakeCoordinator(initial)
+    reload.mockResolvedValue(refreshed)
+    render(<ProgressProvider resources={{ initial, coordinator, writable: false }}><CapturingProbe /></ProgressProvider>)
+
+    await expect(capturedProgress?.actions.submit('filter-1', true)).rejects.toMatchObject({ code: 'offline_readonly' })
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: PROGRESS_STORAGE_KEY })))
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByTestId('injected-revision')).toHaveTextContent('3'))
+    expect(screen.getByTestId('injected-action-error')).toHaveTextContent('')
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('does not settle on mount, focus, visibility, or midnight while read-only', async () => {
+    vi.useFakeTimers()
+    try {
+      const initial = { state: createInitialProgress('2026-09-28'), persistent: true }
+      const { coordinator, run } = fakeCoordinator(initial)
+      render(<ProgressProvider resources={{ initial, coordinator, writable: false }}><CapturingProbe /></ProgressProvider>)
+      act(() => {
+        window.dispatchEvent(new Event('focus'))
+        document.dispatchEvent(new Event('visibilitychange'))
+        vi.runOnlyPendingTimers()
+      })
+      await act(async () => { await Promise.resolve() })
+      expect(run).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('runs accepted writes through writable injected resources and exposes writable state', async () => {
+    const initial = { state: createInitialProgress('2026-09-28'), persistent: true }
+    const { coordinator, run } = fakeCoordinator(initial)
+    run.mockImplementation(async (_today: string, reduce: (state: typeof initial.state) => { state: typeof initial.state; result: unknown }) => {
+      const reduced = reduce(initial.state)
+      return { ...initial, state: reduced.state, result: reduced.result }
+    })
+    render(<ProgressProvider resources={{ initial, coordinator, writable: true }}><CapturingProbe /></ProgressProvider>)
+
+    expect(screen.getByTestId('injected-read-only')).toHaveTextContent('false')
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1))
+    run.mockClear()
+    await act(async () => {
+      await capturedProgress?.actions.submit('filter-1', true)
+    })
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('injected-revision')).toHaveTextContent('0')
+    expect(screen.getByTestId('injected-action-error')).toHaveTextContent('')
+  })
+
+  it('does not hot-swap injected resources during a rerender', async () => {
+    const first = { state: createInitialProgress('2026-09-28'), persistent: true }
+    const second = { state: { ...first.state, revision: 9 }, persistent: true }
+    const firstResources = fakeCoordinator(first)
+    const secondResources = fakeCoordinator(second)
+    const view = render(<ProgressProvider resources={{ initial: first, coordinator: firstResources.coordinator, writable: false }}><CapturingProbe /></ProgressProvider>)
+
+    view.rerender(<ProgressProvider resources={{ initial: second, coordinator: secondResources.coordinator, writable: true }}><CapturingProbe /></ProgressProvider>)
+    expect(screen.getByTestId('injected-read-only')).toHaveTextContent('true')
+    expect(screen.getByTestId('injected-revision')).toHaveTextContent('0')
+    await expect(capturedProgress?.actions.submit('filter-1', true)).rejects.toMatchObject({ code: 'offline_readonly' })
+    expect(secondResources.run).not.toHaveBeenCalled()
+    expect(firstResources.run).not.toHaveBeenCalled()
+  })
+
+  it('clears a read-only write error after remounting writable resources and accepting a write', async () => {
+    const initial = { state: createInitialProgress('2026-09-28'), persistent: true }
+    const readOnlyResources = fakeCoordinator(initial)
+    const writableResources = fakeCoordinator(initial)
+    writableResources.run.mockImplementation(async (_today: string, reduce: (state: typeof initial.state) => { state: typeof initial.state; result: unknown }) => {
+      const reduced = reduce(initial.state)
+      return { ...initial, state: reduced.state, result: reduced.result }
+    })
+    const view = render(<ProgressProvider key="read-only" resources={{ initial, coordinator: readOnlyResources.coordinator, writable: false }}><CapturingProbe /></ProgressProvider>)
+
+    await expect(capturedProgress?.actions.submit('filter-1', true)).rejects.toMatchObject({ code: 'offline_readonly' })
+    await waitFor(() => expect(screen.getByTestId('injected-action-error')).toHaveTextContent('offline_readonly'))
+    view.rerender(<ProgressProvider key="writable" resources={{ initial, coordinator: writableResources.coordinator, writable: true }}><CapturingProbe /></ProgressProvider>)
+    await waitFor(() => expect(writableResources.run).toHaveBeenCalledTimes(1))
+    writableResources.run.mockClear()
+    await act(async () => { await capturedProgress?.actions.submit('filter-1', true) })
+    expect(writableResources.run).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('injected-action-error')).toHaveTextContent('')
+  })
+
   it('returns the saved first-completion receipt and publishes its Beijing-date state', async () => {
     const user = userEvent.setup()
     const storage = new MemoryStorage()
