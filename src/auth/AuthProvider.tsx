@@ -594,3 +594,6 @@ export const useAuth = (): AuthContextValue => {
   if (value === null) throw new Error('useAuth must be used within an AuthProvider')
   return value
 }
+
+/** Shell decorations can be rendered in isolated layout tests without an account provider. */
+export const useOptionalAuth = (): AuthContextValue | null => useContext(AuthContext)

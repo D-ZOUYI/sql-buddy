@@ -4,6 +4,7 @@ import { DatabaseBuddy } from '../ui/DatabaseBuddy'
 import { AppIcon } from '../ui/AppIcon'
 import type { AppIconName } from '../ui/AppIcon'
 import { GrowthStatus } from '../ui/GrowthStatus'
+import { AccountMenu } from '../auth/AccountMenu'
 
 const destinations: ReadonlyArray<{ readonly kind: Extract<AppRoute['kind'], 'learn' | 'practice' | 'mistakes' | 'stats'>; readonly icon: AppIconName; readonly label: string }> = [
   { kind: 'learn', icon: 'learn', label: '学习路径' }, { kind: 'practice', icon: 'practice', label: '自由练习' }, { kind: 'mistakes', icon: 'mistakes', label: '错题本' }, { kind: 'stats', icon: 'stats', label: '学习统计' },
@@ -19,8 +20,9 @@ export const AppShell = ({ routeKind, children }: { readonly routeKind: AppRoute
   const focusMode = routeKind === 'exercise' || routeKind === 'challenge'
   return <div className="app-shell" data-layout="query-pipeline" data-route={routeKind} data-focus-mode={focusMode || undefined}>
     <aside className="app-shell__rail">
-      <div className="app-shell__brand"><DatabaseBuddy /><div><h1>SQL搭子</h1><p>把查询一块块搭起来</p></div></div>
+      <div className="app-shell__brand"><DatabaseBuddy /><div><h1>SQL搭子</h1><p>把查询一块块搭起来</p></div><AccountMenu variant="mobile" /></div>
       <Navigation name="桌面主导航" routeKind={routeKind} className="app-shell__desktop-nav" />
+      {!focusMode ? <AccountMenu variant="desktop" /> : null}
     </aside>
     <aside className="app-shell__status"><GrowthStatus variant="desktop" /></aside>
     <main className="app-shell__main"><GrowthStatus variant="compact" />{children}</main>

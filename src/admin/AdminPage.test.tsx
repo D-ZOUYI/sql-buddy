@@ -1,0 +1,150 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { AuthProvider } from '../auth/AuthProvider'
+import type { AccountUser } from '../auth/types'
+import { AdminPage } from './AdminPage'
+import type { AdminApi, AdminDetail, AdminUser } from './types'
+
+const expiry = '2099-01-01T00:00:00.000Z'
+const adminUser: AccountUser = {
+  id: 'admin-1', username: '审核员', role: 'admin', status: 'approved', applicationReason: '管理', rejectionReason: null,
+}
+const pendingApplicant: AdminUser = {
+  ...adminUser,
+  id: 'learner-1',
+  username: '待审核用户',
+  role: 'learner',
+  status: 'pending',
+  applicationReason: '想系统学习查询优化',
+  createdAt: '2026-09-28T08:00:00.000Z',
+  applicationSubmittedAt: '2026-09-28T08:00:00.000Z',
+  statusUpdatedAt: '2026-09-28T08:00:00.000Z',
+}
+const audit = [{
+  id: 'audit-1', actorUserId: 'admin-1', targetUserId: 'learner-1', action: 'applied' as const, reason: null, createdAt: pendingApplicant.createdAt,
+}]
+
+const renderAdminPage = (api: AdminApi, user: AccountUser = adminUser) => render(
+  <AuthProvider client={{
+    session: vi.fn().mockResolvedValue({ user, expiresAt: expiry }),
+    register: vi.fn(), login: vi.fn(), logout: vi.fn(), resubmit: vi.fn(),
+  }}>
+    <AdminPage api={api} />
+  </AuthProvider>,
+)
+
+const fakeAdminApi = (overrides: Partial<AdminApi> = {}): AdminApi => ({
+  list: vi.fn().mockResolvedValue([pendingApplicant]),
+  detail: vi.fn().mockResolvedValue({ user: pendingApplicant, audit }),
+  approve: vi.fn().mockResolvedValue({ ...pendingApplicant, status: 'approved', rejectionReason: null }),
+  reject: vi.fn().mockResolvedValue({ ...pendingApplicant, status: 'rejected', rejectionReason: '资料不足' }),
+  suspend: vi.fn().mockResolvedValue({ ...pendingApplicant, status: 'suspended', rejectionReason: '暂停核查' }),
+  restore: vi.fn().mockResolvedValue({ ...pendingApplicant, status: 'approved', rejectionReason: null }),
+  ...overrides,
+})
+
+describe('AdminPage', () => {
+  it('renders a semantic review table and reloads when a status filter changes', async () => {
+    const api = fakeAdminApi()
+    const user = userEvent.setup()
+    renderAdminPage(api)
+
+    expect(await screen.findByRole('heading', { name: '审核后台' })).toBeInTheDocument()
+    const table = await screen.findByRole('table', { name: '账号审核列表' })
+    expect(within(table).getByRole('columnheader', { name: '用户名' })).toBeInTheDocument()
+    expect(within(table).getByRole('button', { name: '查看待审核用户详情' })).toBeInTheDocument()
+    expect(api.list).toHaveBeenCalledWith('pending')
+
+    await user.click(screen.getByRole('button', { name: '已通过' }))
+    await waitFor(() => expect(api.list).toHaveBeenLastCalledWith('approved'))
+  })
+
+  it('opens full application details and audit history from the username', async () => {
+    const api = fakeAdminApi()
+    const user = userEvent.setup()
+    renderAdminPage(api)
+
+    await user.click(await screen.findByRole('button', { name: '查看待审核用户详情' }))
+    expect(await screen.findByRole('dialog', { name: '待审核用户详情' })).toBeInTheDocument()
+    const dialog = screen.getByRole('dialog', { name: '待审核用户详情' })
+    expect(within(dialog).getByText('想系统学习查询优化')).toBeInTheDocument()
+    expect(within(dialog).getByText('applied')).toBeInTheDocument()
+    expect(api.detail).toHaveBeenCalledWith('learner-1')
+  })
+
+  it('requires a reason before rejecting an applicant', async () => {
+    const api = fakeAdminApi()
+    const user = userEvent.setup()
+    renderAdminPage(api)
+
+    await user.click(await screen.findByRole('button', { name: '驳回 待审核用户' }))
+    await user.click(screen.getByRole('button', { name: '确认驳回' }))
+    expect(screen.getByText('请填写驳回理由')).toBeInTheDocument()
+    expect(api.reject).not.toHaveBeenCalled()
+  })
+
+  it('confirms approval and replaces the row with the server response', async () => {
+    const approved = { ...pendingApplicant, status: 'approved' as const, rejectionReason: null }
+    const api = fakeAdminApi({ approve: vi.fn().mockResolvedValue(approved) })
+    const user = userEvent.setup()
+    renderAdminPage(api)
+
+    await user.click(await screen.findByRole('button', { name: '通过 待审核用户' }))
+    await user.click(screen.getByRole('button', { name: '确认通过' }))
+    await waitFor(() => expect(api.approve).toHaveBeenCalledWith('learner-1'))
+    expect(await screen.findByText('已通过待审核用户')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '通过 待审核用户' })).not.toBeInTheDocument()
+  })
+
+  it('shows retry after a list failure and never fetches for a learner', async () => {
+    const failure = new Error('network')
+    const list = vi.fn().mockRejectedValueOnce(failure).mockResolvedValueOnce([pendingApplicant])
+    const api = fakeAdminApi({ list })
+    const user = userEvent.setup()
+    const firstView = renderAdminPage(api)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('审核列表暂时无法加载')
+    await user.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByRole('button', { name: '查看待审核用户详情' })).toBeInTheDocument()
+
+    firstView.unmount()
+    const learnerApi = fakeAdminApi()
+    renderAdminPage(learnerApi, { ...adminUser, id: 'learner-admin-view', username: '普通用户', role: 'learner' })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(learnerApi.list).not.toHaveBeenCalled()
+    expect(screen.queryByRole('heading', { name: '审核后台' })).not.toBeInTheDocument()
+  })
+
+  it('ignores stale detail results and duplicate action clicks', async () => {
+    let resolveFirst!: (value: AdminDetail) => void
+    let resolveSecond!: (value: AdminDetail) => void
+    const first = new Promise<AdminDetail>((resolve) => { resolveFirst = resolve })
+    const second = new Promise<AdminDetail>((resolve) => { resolveSecond = resolve })
+    const detail = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second)
+    const api = fakeAdminApi({ detail })
+    const user = userEvent.setup()
+    const firstView = renderAdminPage(api)
+
+    const username = await screen.findByRole('button', { name: '查看待审核用户详情' })
+    await user.click(username)
+    await user.click(screen.getByRole('button', { name: '关闭详情' }))
+    await user.click(username)
+    resolveFirst({ user: { ...pendingApplicant, applicationReason: '过期详情' }, audit })
+    resolveSecond({ user: pendingApplicant, audit })
+    expect(await screen.findByRole('dialog', { name: '待审核用户详情' })).toBeInTheDocument()
+    expect(within(screen.getByRole('dialog', { name: '待审核用户详情' })).getByText('想系统学习查询优化')).toBeInTheDocument()
+    expect(screen.queryByText('过期详情')).not.toBeInTheDocument()
+
+    firstView.unmount()
+    const approve = vi.fn().mockReturnValue(new Promise<AdminUser>(() => undefined))
+    const duplicateApi = fakeAdminApi({ approve })
+    renderAdminPage(duplicateApi)
+    const approveButton = await screen.findByRole('button', { name: '通过 待审核用户' })
+    await user.click(approveButton)
+    const confirm = screen.getByRole('button', { name: '确认通过' })
+    await user.click(confirm)
+    await user.click(confirm)
+    expect(approve).toHaveBeenCalledTimes(1)
+  })
+})
