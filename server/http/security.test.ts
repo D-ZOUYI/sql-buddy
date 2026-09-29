@@ -76,6 +76,20 @@ describe('API security boundary', () => {
     expect(limiter.consume('login', '10.0.0.1', 'alice')).toBe(true)
   })
 
+  it('caps limiter storage and prunes every expired tuple at the window boundary', () => {
+    let current = 0
+    const limiter = createRequestLimiter(1, 10, () => current)
+    for (let index = 0; index < 10_001; index += 1) {
+      expect(limiter.consume('login', '10.0.0.1', `user-${index}`)).toBe(true)
+    }
+    expect(limiter.size).toBeLessThanOrEqual(10_000)
+
+    current = 10
+    expect(limiter.consume('login', '10.0.0.1', 'fresh-user')).toBe(true)
+    expect(limiter.size).toBe(1)
+    expect(limiter.consume('login', '10.0.0.1', 'fresh-user')).toBe(false)
+  })
+
   it('does not trust X-Forwarded-For when selecting an auth limiter bucket', async () => {
     const fixture = createTestApp({ loginLimit: 1 })
     try {

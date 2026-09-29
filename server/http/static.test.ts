@@ -29,6 +29,36 @@ describe('production static handler', () => {
     await expect(missingHead.text()).resolves.toBe('')
   })
 
+  it('uses charset-aware MIME types for common text assets', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sql-buddy-static-'))
+    await writeFile(join(root, 'notes.txt'), 'notes', 'utf8')
+    await writeFile(join(root, 'feed.xml'), '<feed />', 'utf8')
+    await writeFile(join(root, 'manifest.webmanifest'), '{}', 'utf8')
+    const handler = createStaticHandler(root)
+
+    await expect((await handler(new Request('http://test/notes.txt'))).headers.get('content-type'))
+      .toBe('text/plain; charset=utf-8')
+    await expect((await handler(new Request('http://test/feed.xml'))).headers.get('content-type'))
+      .toBe('application/xml; charset=utf-8')
+    await expect((await handler(new Request('http://test/manifest.webmanifest'))).headers.get('content-type'))
+      .toBe('application/manifest+json; charset=utf-8')
+  })
+
+  it('rejects literal and encoded backslashes even when they would resolve inside root', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sql-buddy-static-'))
+    await mkdir(join(root, 'foo'))
+    await writeFile(join(root, 'foo', 'bar.txt'), 'safe', 'utf8')
+    const handler = createStaticHandler(root)
+
+    const literal = new Request('http://test/foo\\bar.txt')
+    setRequestRawUrl(literal, 'http://test/foo\\bar.txt')
+    expect((await handler(literal)).status).toBe(404)
+
+    const encoded = new Request('http://test/foo%5Cbar.txt')
+    setRequestRawUrl(encoded, 'http://test/foo%5Cbar.txt')
+    expect((await handler(encoded)).status).toBe(404)
+  })
+
   it.each([
     '/%2e%2e/index.html',
     '/..%2findex.html',

@@ -5,6 +5,7 @@ import {
   ensureRequestContext,
   getRequestContext,
   markRequestLogged,
+  requestIsTransportManaged,
   type RequestIdFactory,
   type RequestLogger,
 } from './request-context.js'
@@ -30,6 +31,9 @@ const MIME_TYPES: Record<string, string> = {
   '.mjs': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -79,7 +83,7 @@ const resolveRequestPath = (root: string, pathname: string): string | null => {
   } catch {
     return null
   }
-  if (!decoded.startsWith('/') || decoded.includes('\u0000')) return null
+  if (!decoded.startsWith('/') || decoded.includes('\u0000') || decoded.includes('\\')) return null
   const relativePath = decoded.slice(1)
   if (relativePath === '') return resolve(root, 'index.html')
   if (relativePath.startsWith('/') || relativePath.startsWith('\\')) return null
@@ -127,6 +131,7 @@ const logResponse = (
   requestId: string,
   logger: RequestLogger,
 ): void => {
+  if (requestIsTransportManaged(request)) return
   try {
     logger({
       method: request.method,

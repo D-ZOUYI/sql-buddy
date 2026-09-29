@@ -16,6 +16,7 @@ export interface RequestContext {
   requestId?: string
   logger?: RequestLogger
   logged?: boolean
+  transportManaged?: boolean
 }
 
 const contexts = new WeakMap<Request, RequestContext>()
@@ -69,3 +70,10 @@ export const markRequestLogged = (request: Request): void => {
 }
 
 export const requestWasLogged = (request: Request): boolean => Boolean(contexts.get(request)?.logged)
+
+export const markRequestTransportManaged = (request: Request): void => {
+  const context = contexts.get(request)
+  if (context !== undefined) context.transportManaged = true
+}
+
+export const requestIsTransportManaged = (request: Request): boolean => Boolean(contexts.get(request)?.transportManaged)

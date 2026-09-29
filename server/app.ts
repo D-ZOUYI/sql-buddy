@@ -11,6 +11,7 @@ import { createRequestLimiter, type RequestLimiter } from './http/rate-limit.js'
 import {
   ensureRequestContext,
   markRequestLogged,
+  requestIsTransportManaged,
   type RequestIdFactory,
   type RequestLogger,
 } from './http/request-context.js'
@@ -82,6 +83,7 @@ const logResponse = (
   requestId: string,
   logger: RequestLogger,
 ): void => {
+  if (requestIsTransportManaged(request)) return
   try {
     logger({
       method: request.method,

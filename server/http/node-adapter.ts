@@ -10,6 +10,7 @@ import {
   ensureRequestContext,
   getRequestContext,
   markRequestLogged,
+  markRequestTransportManaged,
   requestWasLogged,
   setRequestContext,
   type RequestIdFactory,
@@ -43,6 +44,16 @@ const safeRequestId = (factory: RequestIdFactory): string => {
 const requestPathname = (request: Request): string => {
   try {
     return new URL(request.url).pathname
+  } catch {
+    return '/'
+  }
+}
+
+const nodeRequestPathname = (request: IncomingMessage): string => {
+  const raw = request.url ?? '/'
+  if (raw.startsWith('/')) return raw.split('?', 1)[0] || '/'
+  try {
+    return new URL(raw).pathname
   } catch {
     return '/'
   }
@@ -298,20 +309,24 @@ const setResponseRequestId = (result: Response, requestId: string): Response => 
   }
 }
 
-const logResponse = (
+const logTransportResponse = (
   request: Request,
-  result: Response,
+  status: number,
   requestId: string,
   logger: RequestLogger,
 ): void => {
   if (requestWasLogged(request)) return
   try {
-    logger({ method: request.method, pathname: requestPathname(request), status: result.status, requestId })
+    logger({ method: request.method, pathname: requestPathname(request), status, requestId })
   } catch {
     // Logging must never affect delivery.
   }
   markRequestLogged(request)
 }
+
+const validStatus = (status: number, fallback: number): number => (
+  Number.isInteger(status) && status >= 100 && status <= 999 ? status : fallback
+)
 
 const internalError = (requestId: string): Response => new Response(JSON.stringify({
   error: { code: 'internal_error', message: '服务器暂时不可用' },
@@ -329,11 +344,11 @@ export const createNodeAdapter = (app: ApiApp, options: NodeAdapterOptions = {})
   let webRequest: Request | undefined
   try {
     webRequest = toWebRequest(request)
+    markRequestTransportManaged(webRequest)
     const webResponse = setResponseRequestId(
       await app(webRequest),
       ensureRequestContext(webRequest, requestIdFactory).requestId as string,
     )
-    logResponse(webRequest, webResponse, getRequestContext(webRequest)?.requestId as string, logger)
     await writeWebResponse(
       request,
       webRequest,
@@ -341,8 +356,35 @@ export const createNodeAdapter = (app: ApiApp, options: NodeAdapterOptions = {})
       webResponse,
       requestBodyNeedsTransportCleanup(webRequest),
     )
+    logTransportResponse(
+      webRequest,
+      webResponse.status,
+      getRequestContext(webRequest)?.requestId as string,
+      logger,
+    )
   } catch (error) {
     if (response.headersSent) {
+      if (webRequest !== undefined) {
+        const context = ensureRequestContext(webRequest, requestIdFactory)
+        logTransportResponse(
+          webRequest,
+          validStatus(response.statusCode, 500),
+          context.requestId as string,
+          logger,
+        )
+      } else {
+        const requestId = safeRequestId(requestIdFactory)
+        try {
+          logger({
+            method: request.method ?? 'GET',
+            pathname: nodeRequestPathname(request),
+            status: validStatus(response.statusCode, 500),
+            requestId,
+          })
+        } catch {
+          // Logging must never affect delivery.
+        }
+      }
       response.destroy()
       return
     }
@@ -353,13 +395,18 @@ export const createNodeAdapter = (app: ApiApp, options: NodeAdapterOptions = {})
     const fallback = internalError(requestId)
     response.statusCode = fallback.status
     fallback.headers.forEach((value, name) => response.setHeader(name, value))
-    if (webRequest !== undefined && !requestWasLogged(webRequest)) {
+    if (webRequest !== undefined) logTransportResponse(webRequest, 500, requestId, logger)
+    else {
       try {
-        logger({ method: webRequest.method, pathname: requestPathname(webRequest), status: 500, requestId })
+        logger({
+          method: request.method ?? 'GET',
+          pathname: nodeRequestPathname(request),
+          status: 500,
+          requestId,
+        })
       } catch {
         // Logging must never affect delivery.
       }
-      markRequestLogged(webRequest)
     }
     response.end(await fallback.text())
   }

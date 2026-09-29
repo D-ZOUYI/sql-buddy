@@ -1,5 +1,7 @@
 import { createConnection } from 'node:net'
 import type { AddressInfo } from 'node:net'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createApiServer, createServerLifecycle } from './index'
 import { JsonRequestError, jsonResponse, parseJson } from './http/json'
@@ -35,6 +37,7 @@ describe('createApiServer', () => {
   })
 
   it('clears stale headers when the response body fails before its first chunk', async () => {
+    const logs: Array<{ method: string; pathname: string; status: number; requestId: string }> = []
     const server = createApiServer(async () => {
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -47,6 +50,9 @@ describe('createApiServer', () => {
           'set-cookie': 'leaked=session',
         },
       })
+    }, {
+      logger: (entry) => logs.push(entry),
+      requestIdFactory: () => 'body-failure-request',
     })
 
     await new Promise<void>((resolve, reject) => {
@@ -68,10 +74,73 @@ describe('createApiServer', () => {
           message: '服务器暂时不可用',
         },
       })
+      expect(logs).toEqual([{
+        method: 'GET',
+        pathname: '/api/body-failure',
+        status: 500,
+        requestId: 'body-failure-request',
+      }])
     } finally {
       await new Promise<void>((resolve, reject) => {
         server.close((error) => error ? reject(error) : resolve())
       })
+    }
+  })
+
+  it('keeps API prefixes on the API app and serves every other production path statically', async () => {
+    const root = await mkdtemp(join(process.cwd(), 'task7-production-static-'))
+    await writeFile(join(root, 'index.html'), '<!doctype html><main>home</main>', 'utf8')
+    await writeFile(join(root, 'asset.txt'), 'asset', 'utf8')
+    const logs: Array<{ method: string; pathname: string; status: number; requestId: string }> = []
+    const server = createApiServer(async (request) => jsonResponse({
+      api: true,
+      pathname: new URL(request.url).pathname,
+    }), {
+      production: true,
+      staticRoot: root,
+      logger: (entry) => logs.push(entry),
+      requestIdFactory: (() => {
+        let next = 0
+        return () => `production-request-${++next}`
+      })(),
+    })
+
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(0, '127.0.0.1', () => resolve())
+    })
+
+    try {
+      const address = server.address() as AddressInfo
+      const base = `http://127.0.0.1:${address.port}`
+      const api = await fetch(`${base}/api`)
+      const apiNested = await fetch(`${base}/api/health`)
+      const rootResponse = await fetch(`${base}/`)
+      const asset = await fetch(`${base}/asset.txt`)
+      const apiary = await fetch(`${base}/apiary`)
+
+      expect(api.status).toBe(200)
+      await expect(api.json()).resolves.toEqual({ api: true, pathname: '/api' })
+      expect(apiNested.status).toBe(200)
+      await expect(apiNested.json()).resolves.toEqual({ api: true, pathname: '/api/health' })
+      expect(rootResponse.status).toBe(200)
+      await expect(rootResponse.text()).resolves.toContain('<main>home</main>')
+      expect(asset.status).toBe(200)
+      await expect(asset.text()).resolves.toBe('asset')
+      expect(apiary.status).toBe(404)
+      expect(api.headers.get('x-request-id')).toBe('production-request-1')
+      expect(apiNested.headers.get('x-request-id')).toBe('production-request-2')
+      expect(rootResponse.headers.get('x-request-id')).toBe('production-request-3')
+      expect(asset.headers.get('x-request-id')).toBe('production-request-4')
+      expect(apiary.headers.get('x-request-id')).toBe('production-request-5')
+      expect(logs).toHaveLength(5)
+      expect(logs.map((entry) => entry.status)).toEqual([200, 200, 200, 200, 404])
+      expect(logs.map((entry) => entry.pathname)).toEqual(['/api', '/api/health', '/', '/asset.txt', '/apiary'])
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve())
+      })
+      await rm(root, { recursive: true, force: true })
     }
   })
 })
