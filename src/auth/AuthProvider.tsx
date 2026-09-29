@@ -340,6 +340,7 @@ export const AuthProvider = ({
     const session = readSessionResult(result)
     if (generation !== mutationGenerationRef.current || !mountedRef.current) return session.user
     publishSession(session.user, session.expiresAt, false)
+    mutationGenerationRef.current += 1
     return session.user
   }), [publishSession, runMutation])
 
@@ -348,16 +349,21 @@ export const AuthProvider = ({
     const session = readSessionResult(result)
     if (generation !== mutationGenerationRef.current || !mountedRef.current) return session.user
     publishSession(session.user, session.expiresAt, false)
+    mutationGenerationRef.current += 1
     return session.user
   }), [publishSession, runMutation])
 
   const logout = useCallback(() => {
     const previousKey = sessionKeyRef.current
     const previousId = currentUserRef.current?.id ?? null
-    return runMutation(async () => {
+    return runMutation(async (generation) => {
       try {
         await clientRef.current.logout()
       } finally {
+        // A refresh can start after logout is invoked but before its request
+        // settles. Invalidate only this logout's generation; a newer queued
+        // mutation must remain authoritative and run normally afterward.
+        if (mutationGenerationRef.current === generation) mutationGenerationRef.current += 1
         sessionKeyRef.current = null
         currentUserRef.current = null
         clearCache()
@@ -378,6 +384,7 @@ export const AuthProvider = ({
     }
     publish({ ...current, user })
     writeCache(user, current.expiresAt)
+    mutationGenerationRef.current += 1
     return user
   }), [clearCurrent, publish, runMutation, writeCache])
 

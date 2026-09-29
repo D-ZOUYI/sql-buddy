@@ -21,4 +21,10 @@ describe('auth api', () => {
     expect(request).toHaveBeenNthCalledWith(3, '/api/auth/application', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ reason: '新理由' }) }))
     expect(request).toHaveBeenNthCalledWith(4, '/api/auth/logout', expect.objectContaining({ method: 'POST' }))
   })
+
+  it('rejects an ISO-shaped expiry with an impossible calendar date', async () => {
+    const request = vi.fn().mockResolvedValue({ user, expiresAt: '2026-02-31T00:00:00.000Z' })
+    const api = createAuthApi({ request } as never)
+    await expect(api.login({ username: 'SQL学员', password: 'password' })).rejects.toMatchObject({ code: 'invalid_response' })
+  })
 })

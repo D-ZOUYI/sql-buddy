@@ -36,6 +36,16 @@ const fakeClient = (overrides: Record<string, unknown> = {}) => ({
 
 const seedCache = (value: unknown) => window.localStorage.setItem(ACCOUNT_CACHE_KEY, JSON.stringify(value))
 
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
+}
+
 describe('AuthProvider', () => {
   it('starts loading and restores an authenticated session', async () => {
     const client = { session: vi.fn().mockResolvedValue({ user, expiresAt: '2099-01-01T00:00:00.000Z' }) }
@@ -89,6 +99,14 @@ describe('AuthProvider', () => {
     const client = fakeClient({ session: vi.fn().mockRejectedValue(new TypeError('Failed to fetch')) })
     render(<AuthProvider client={client as never} now={() => new Date('2026-09-28T00:00:00.000Z')}><Probe /></AuthProvider>)
     await waitFor(() => expect(screen.getByTestId('offline')).toHaveTextContent('true'))
+  })
+
+  it('removes a cache with an impossible calendar expiry instead of authenticating offline', async () => {
+    seedCache({ user, expiresAt: '2026-02-31T00:00:00.000Z' })
+    const client = fakeClient({ session: vi.fn().mockRejectedValue(new TypeError('Failed to fetch')) })
+    render(<AuthProvider client={client as never} now={() => new Date('2026-02-01T00:00:00.000Z')}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('unavailable'))
+    expect(window.localStorage.getItem(ACCOUNT_CACHE_KEY)).toBeNull()
   })
 
   it.each([
@@ -166,5 +184,60 @@ describe('AuthProvider', () => {
     expect(screen.getByTestId('status')).toHaveTextContent('approved')
     view.unmount()
     resolveSession({ user, expiresAt: future })
+  })
+
+  it('does not let a refresh triggered during logout resurrect auth or repopulate cache', async () => {
+    const logoutRequest = deferred<void>()
+    const refreshRequest = deferred<unknown>()
+    const session = vi.fn()
+      .mockResolvedValueOnce({ user, expiresAt: future })
+      .mockReturnValueOnce(refreshRequest.promise)
+    const client = fakeClient({
+      session,
+      logout: vi.fn().mockReturnValue(logoutRequest.promise),
+    })
+    const ui = userEvent.setup()
+    render(<AuthProvider client={client as never}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('authenticated'))
+
+    await ui.click(screen.getByRole('button', { name: 'logout' }))
+    await waitFor(() => expect(client.logout).toHaveBeenCalledTimes(1))
+    await ui.click(screen.getByRole('button', { name: 'refresh' }))
+    await waitFor(() => expect(client.session).toHaveBeenCalledTimes(2))
+
+    await act(async () => { logoutRequest.resolve() })
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('signed-out'))
+    refreshRequest.resolve({ user, expiresAt: future })
+    await act(async () => { await refreshRequest.promise })
+    expect(screen.getByTestId('kind')).toHaveTextContent('signed-out')
+    expect(window.localStorage.getItem(ACCOUNT_CACHE_KEY)).toBeNull()
+  })
+
+  it('does not let a refresh started during login overwrite the newer login result', async () => {
+    const loginRequest = deferred<unknown>()
+    const refreshRequest = deferred<unknown>()
+    const session = vi.fn()
+      .mockResolvedValueOnce({ user, expiresAt: future })
+      .mockReturnValueOnce(refreshRequest.promise)
+    const client = fakeClient({
+      session,
+      login: vi.fn().mockReturnValue(loginRequest.promise),
+    })
+    const ui = userEvent.setup()
+    render(<AuthProvider client={client as never}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('authenticated'))
+
+    await ui.click(screen.getByRole('button', { name: 'login' }))
+    await waitFor(() => expect(client.login).toHaveBeenCalledTimes(1))
+    await ui.click(screen.getByRole('button', { name: 'refresh' }))
+    await waitFor(() => expect(client.session).toHaveBeenCalledTimes(2))
+
+    loginRequest.resolve({ user, expiresAt: future })
+    await act(async () => { await loginRequest.promise })
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('approved'))
+    refreshRequest.resolve({ user: rejected, expiresAt: future })
+    await act(async () => { await refreshRequest.promise })
+    expect(screen.getByTestId('status')).toHaveTextContent('approved')
+    expect(JSON.parse(window.localStorage.getItem(ACCOUNT_CACHE_KEY) ?? '{}').user.status).toBe('approved')
   })
 })
