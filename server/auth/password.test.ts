@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { hashPassword, validatePassword, verifyPassword } from './password'
 
 describe('validatePassword', () => {
@@ -46,5 +46,65 @@ describe('hashPassword and verifyPassword', () => {
     const malformed = { ...stored, hash: Buffer.alloc(63).toString('base64url') }
 
     await expect(verifyPassword('12345678', malformed)).resolves.toBe(false)
+  })
+
+  it('rejects an oversized salt before decoding either stored field', async () => {
+    const stored = await hashPassword('12345678')
+    const fromSpy = vi.spyOn(Buffer, 'from')
+    let decodeCalls = 0
+
+    try {
+      await expect(verifyPassword('12345678', {
+        ...stored,
+        salt: `${stored.salt}A`,
+      })).resolves.toBe(false)
+    } finally {
+      decodeCalls = fromSpy.mock.calls.length
+      fromSpy.mockRestore()
+    }
+
+    expect(decodeCalls).toBe(0)
+  })
+
+  it('rejects an oversized hash before decoding that field', async () => {
+    const stored = await hashPassword('12345678')
+    const fromSpy = vi.spyOn(Buffer, 'from')
+    let decodeCalls = 0
+
+    try {
+      await expect(verifyPassword('12345678', {
+        ...stored,
+        hash: `${stored.hash}A`,
+      })).resolves.toBe(false)
+    } finally {
+      decodeCalls = fromSpy.mock.calls.length
+      fromSpy.mockRestore()
+    }
+
+    expect(decodeCalls).toBe(1)
+  })
+
+  it.each([
+    { field: 'salt', value: '!'.repeat(22) },
+    { field: 'hash', value: '!'.repeat(86) },
+  ])('rejects invalid base64url alphabet in the stored $field', async ({ field, value }) => {
+    const stored = await hashPassword('12345678')
+    const malformed = { ...stored, [field]: value }
+
+    await expect(verifyPassword('12345678', malformed)).resolves.toBe(false)
+  })
+
+  it('rejects a wrong-length stored salt and hash', async () => {
+    const stored = await hashPassword('12345678')
+
+    await expect(verifyPassword('12345678', {
+      ...stored,
+      salt: Buffer.alloc(15).toString('base64url'),
+    })).resolves.toBe(false)
+
+    await expect(verifyPassword('12345678', {
+      ...stored,
+      hash: Buffer.alloc(63).toString('base64url'),
+    })).resolves.toBe(false)
   })
 })

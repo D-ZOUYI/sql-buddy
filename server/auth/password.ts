@@ -19,12 +19,12 @@ export const validatePassword = (password: string): string => {
   return password
 }
 
-const decodeBase64Url = (value: unknown): Buffer | null => {
-  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]+$/.test(value)) return null
+const decodeBase64Url = (value: unknown, encodedLength: number, byteLength: number): Buffer | null => {
+  if (typeof value !== 'string' || value.length !== encodedLength || !/^[A-Za-z0-9_-]+$/.test(value)) return null
 
   try {
     const decoded = Buffer.from(value, 'base64url')
-    return decoded.toString('base64url') === value ? decoded : null
+    return decoded.length === byteLength && decoded.toString('base64url') === value ? decoded : null
   } catch {
     return null
   }
@@ -44,11 +44,11 @@ export const hashPassword = async (password: string): Promise<StoredPassword> =>
 export const verifyPassword = async (password: string, stored: StoredPassword): Promise<boolean> => {
   if (typeof password !== 'string') return false
 
-  const salt = decodeBase64Url(stored?.salt)
-  const expectedHash = decodeBase64Url(stored?.hash)
-  if (salt === null || expectedHash === null || salt.length !== 16 || expectedHash.length !== 64) {
-    return false
-  }
+  const salt = decodeBase64Url(stored?.salt, 22, 16)
+  if (salt === null) return false
+
+  const expectedHash = decodeBase64Url(stored?.hash, 86, 64)
+  if (expectedHash === null) return false
 
   try {
     const actualHash = await scryptAsync(password, salt, 64)
