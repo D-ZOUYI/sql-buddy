@@ -115,4 +115,40 @@ describe('admin routes', () => {
     expect(body).not.toContain('passwordSalt')
     expect(body).not.toContain('usernameKey')
   })
+
+  it('authenticates the whole admin namespace before matching unknown paths', async () => {
+    const test = createTestApp()
+    fixtures.push(test)
+
+    const noSession = await test.app(new Request('http://test/api/admin/unknown'))
+    expect(noSession.status).toBe(401)
+    await expect(noSession.json()).resolves.toMatchObject({ error: { code: 'unauthenticated' } })
+
+    const learner = await test.register({ username: 'SQL学员4' })
+    const learnerUnknown = await test.app(cookieRequest('/api/admin/unknown', 'GET', learner.cookie))
+    expect(learnerUnknown.status).toBe(403)
+    await expect(learnerUnknown.json()).resolves.toMatchObject({ error: { code: 'admin_forbidden' } })
+
+    const pendingAdmin = await test.seedAdmin({ username: 'AdminPending2', status: 'pending' })
+    const pendingUnsupported = await test.app(cookieRequest('/api/admin/users', 'POST', pendingAdmin.cookie))
+    expect(pendingUnsupported.status).toBe(403)
+    await expect(pendingUnsupported.json()).resolves.toMatchObject({ error: { code: 'admin_forbidden' } })
+  })
+
+  it('lets approved admins fall through to exact 404s while outside namespace is unchanged', async () => {
+    const test = createTestApp()
+    fixtures.push(test)
+    const admin = await test.seedAdmin({ username: 'AdminKnown2' })
+
+    const unknown = await test.app(cookieRequest('/api/admin', 'GET', admin.cookie))
+    const unsupported = await test.app(cookieRequest('/api/admin/users', 'POST', admin.cookie))
+    const outside = await test.app(new Request('http://test/api/administrator/users'))
+
+    for (const response of [unknown, unsupported, outside]) {
+      expect(response.status).toBe(404)
+      await expect(response.json()).resolves.toEqual({
+        error: { code: 'not_found', message: '接口不存在' },
+      })
+    }
+  })
 })

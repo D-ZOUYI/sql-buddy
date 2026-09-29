@@ -19,6 +19,10 @@ type AdminPath =
   | { readonly kind: 'detail'; readonly id: string }
   | { readonly kind: 'action'; readonly id: string; readonly action: 'approve' | 'reject' | 'suspend' | 'restore' }
 
+const isAdminNamespace = (pathname: string): boolean => (
+  pathname === '/api/admin' || pathname.startsWith('/api/admin/')
+)
+
 const internalError = (): Response => jsonResponse({
   error: { code: 'internal_error', message: '服务器暂时不可用' },
 }, 500)
@@ -87,17 +91,12 @@ export const handleAdminRoute = async (
   request: Request,
   dependencies: AdminRouteDependencies,
 ): Promise<Response | null> => {
-  const route = matchPath(new URL(request.url).pathname)
-  if (route === null) return null
-
-  // Unsupported methods are outside the fixed route contract and should use
-  // the app's exact not-found response without performing authorization work.
-  if ((route.kind === 'list' || route.kind === 'detail') && request.method !== 'GET') return null
-  if (route.kind === 'action' && request.method !== 'POST') return null
+  const pathname = new URL(request.url).pathname
+  if (!isAdminNamespace(pathname)) return null
 
   try {
-    // Keep unauthenticated as a route-level response because it is not an
-    // admin domain error, and never allow request data to provide a role.
+    // Authenticate the complete namespace before matching routes or methods;
+    // unknown authorized requests can still fall through to the app 404.
     const token = parseSessionCookie(request.headers.get('cookie'))
     const authenticated = dependencies.auth.authenticate(token)
     if (authenticated === null) return unauthenticated()
@@ -105,6 +104,13 @@ export const handleAdminRoute = async (
       throw new AdminDomainError('admin_forbidden')
     }
     const actorId = authenticated.user.id
+    const route = matchPath(pathname)
+    if (route === null) return null
+
+    // Unsupported methods are outside the fixed route contract and should use
+    // the app's exact not-found response after authorization.
+    if ((route.kind === 'list' || route.kind === 'detail') && request.method !== 'GET') return null
+    if (route.kind === 'action' && request.method !== 'POST') return null
 
     if (route.kind === 'list') {
       return jsonResponse({ users: dependencies.admin.list(readStatus(request)) })
