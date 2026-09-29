@@ -25,6 +25,7 @@ export const createApiServer = (app: ApiApp = createApiApp()): Server => {
         response.destroy()
         return
       }
+      for (const name of response.getHeaderNames()) response.removeHeader(name)
       const error = internalError()
       response.statusCode = error.status
       error.headers.forEach((value, name) => response.setHeader(name, value))
