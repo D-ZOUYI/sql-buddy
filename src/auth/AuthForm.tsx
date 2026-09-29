@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useAuth } from './AuthProvider'
 
 export type AuthFormMode = 'login' | 'register'
@@ -26,6 +26,12 @@ export const AuthForm = ({ mode }: AuthFormProps) => {
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    // Keep entered values when switching tabs, but never carry validation from
+    // one mode into another mode's fields.
+    setFieldErrors({})
+  }, [mode])
 
   const usernameErrorId = `${id}-username-error`
   const passwordErrorId = `${id}-password-error`

@@ -51,7 +51,10 @@ export const AccountStatusPanel = ({ user }: AccountStatusPanelProps) => {
       <textarea
         id="auth-resubmit-reason"
         value={reason}
-        onChange={(event) => setReason(event.target.value)}
+        onChange={(event) => {
+          setReason(event.target.value)
+          setReasonError(null)
+        }}
         aria-invalid={reasonError !== null}
         aria-describedby={reasonError === null ? undefined : 'auth-resubmit-reason-error'}
         disabled={pending}

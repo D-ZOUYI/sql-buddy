@@ -91,6 +91,26 @@ describe('AuthPage', () => {
     expect(screen.queryByText('两次输入的密码不一致')).not.toBeInTheDocument()
   })
 
+  it('clears register validation state when switching modes and back', async () => {
+    renderAuthPage({ user: null, expiresAt: null })
+    const user = userEvent.setup()
+    await screen.findByRole('heading', { name: '登录 SQL 搭子' })
+    await user.click(screen.getByRole('tab', { name: '注册' }))
+    await user.click(screen.getByRole('button', { name: '提交注册申请' }))
+
+    const confirmation = screen.getByLabelText('确认密码')
+    expect(confirmation).toHaveAttribute('aria-invalid', 'true')
+    expect(confirmation).toHaveAttribute('aria-describedby', expect.stringContaining('error'))
+    expect(screen.getByText('请再次输入密码')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: '登录' }))
+    await user.click(screen.getByRole('tab', { name: '注册' }))
+    const freshConfirmation = screen.getByLabelText('确认密码')
+    expect(freshConfirmation).toHaveAttribute('aria-invalid', 'false')
+    expect(freshConfirmation).not.toHaveAttribute('aria-describedby')
+    expect(screen.queryByText('请再次输入密码')).not.toBeInTheDocument()
+  })
+
   it('clears a server error when switching between login and registration', async () => {
     const failure = new ApiError(401, 'invalid_credentials', '用户名或密码不正确')
     const client = renderAuthPage({ user: null, expiresAt: null }, { login: vi.fn().mockRejectedValue(failure) })
@@ -140,6 +160,24 @@ describe('AuthPage', () => {
     await waitFor(() => expect(resubmit).toHaveBeenCalledWith('补充后的学习目标'))
     expect(client.logout).not.toHaveBeenCalled()
     expect(screen.queryByText('学习路径')).not.toBeInTheDocument()
+  })
+
+  it('clears a rejected reason error when the replacement reason is edited', async () => {
+    const rejected = { ...learner, status: 'rejected' as const, rejectionReason: '请补充学习目标' }
+    renderAuthPage({ user: rejected, expiresAt: future })
+    expect(await screen.findByRole('heading', { name: '申请需要补充信息' })).toBeInTheDocument()
+    const reason = screen.getByLabelText('申请理由')
+    await userEvent.clear(reason)
+    await userEvent.click(screen.getByRole('button', { name: '重新提交申请' }))
+
+    expect(reason).toHaveAttribute('aria-invalid', 'true')
+    expect(reason).toHaveAttribute('aria-describedby', 'auth-resubmit-reason-error')
+    expect(screen.getByRole('alert')).toHaveTextContent('请填写申请理由')
+
+    await userEvent.type(reason, '补充后的学习目标')
+    expect(reason).toHaveAttribute('aria-invalid', 'false')
+    expect(reason).not.toHaveAttribute('aria-describedby')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('resets the rejected reason when the authenticated identity changes', async () => {
