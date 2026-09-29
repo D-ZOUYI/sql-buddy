@@ -4,10 +4,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { ApiError, NetworkError } from '../api/client'
 import { AuthProvider } from './AuthProvider'
 import type { AuthApi } from './api'
+import { AccountStatusPanel } from './AccountStatusPanel'
 import { AuthPage } from './AuthPage'
 import type { AccountUser } from './types'
 
-const future = '2026-10-01T00:00:00.000Z'
+const future = '2099-01-01T00:00:00.000Z'
 const learner: AccountUser = {
   id: 'learner-1',
   username: 'SQL学员',
@@ -72,6 +73,39 @@ describe('AuthPage', () => {
     expect(screen.getByLabelText('确认密码')).toHaveAttribute('aria-describedby', expect.stringContaining('error'))
   })
 
+  it('clears a field error when the corresponding value changes', async () => {
+    renderAuthPage({ user: null, expiresAt: null })
+    const user = userEvent.setup()
+    await screen.findByRole('heading', { name: '登录 SQL 搭子' })
+    await user.click(screen.getByRole('tab', { name: '注册' }))
+    await user.type(screen.getByLabelText('密码'), 'secret')
+    await user.type(screen.getByLabelText('确认密码'), 'different')
+    await user.click(screen.getByRole('button', { name: '提交注册申请' }))
+
+    const confirmation = screen.getByLabelText('确认密码')
+    expect(confirmation).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('两次输入的密码不一致')).toBeInTheDocument()
+    await user.clear(confirmation)
+    await user.type(confirmation, 'secret')
+    expect(confirmation).toHaveAttribute('aria-invalid', 'false')
+    expect(screen.queryByText('两次输入的密码不一致')).not.toBeInTheDocument()
+  })
+
+  it('clears a server error when switching between login and registration', async () => {
+    const failure = new ApiError(401, 'invalid_credentials', '用户名或密码不正确')
+    const client = renderAuthPage({ user: null, expiresAt: null }, { login: vi.fn().mockRejectedValue(failure) })
+    const user = userEvent.setup()
+    await screen.findByRole('heading', { name: '登录 SQL 搭子' })
+    await user.type(screen.getByLabelText('用户名'), 'new-user')
+    await user.type(screen.getByLabelText('密码'), 'wrong')
+    await user.click(screen.getByRole('button', { name: '登录' }))
+    await waitFor(() => expect(client.login).toHaveBeenCalled())
+    expect(await screen.findByRole('status')).toHaveTextContent('用户名或密码不正确')
+
+    await user.click(screen.getByRole('tab', { name: '注册' }))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
   it('shows and hides password values with an accessible toggle', async () => {
     renderAuthPage({ user: null, expiresAt: null })
     await screen.findByRole('heading', { name: '登录 SQL 搭子' })
@@ -106,6 +140,21 @@ describe('AuthPage', () => {
     await waitFor(() => expect(resubmit).toHaveBeenCalledWith('补充后的学习目标'))
     expect(client.logout).not.toHaveBeenCalled()
     expect(screen.queryByText('学习路径')).not.toBeInTheDocument()
+  })
+
+  it('resets the rejected reason when the authenticated identity changes', async () => {
+    const first = { ...learner, id: 'learner-a', applicationReason: '用户 A 的申请', status: 'rejected' as const, rejectionReason: '需要补充 A 的目标' }
+    const second = { ...learner, id: 'learner-b', applicationReason: '用户 B 的申请', status: 'rejected' as const, rejectionReason: '需要补充 B 的目标' }
+    const resubmit = vi.fn().mockResolvedValue({ ...second, status: 'pending', rejectionReason: null })
+    const client = clientFor({ user: first, expiresAt: future }, { resubmit })
+    const view = render(<AuthProvider client={client}><AccountStatusPanel user={first} /></AuthProvider>)
+    expect(await screen.findByRole('heading', { name: '申请需要补充信息' })).toBeInTheDocument()
+    expect(screen.getByLabelText('申请理由')).toHaveValue('用户 A 的申请')
+
+    view.rerender(<AuthProvider client={client}><AccountStatusPanel user={second} /></AuthProvider>)
+    expect(await screen.findByLabelText('申请理由')).toHaveValue('用户 B 的申请')
+    await userEvent.click(screen.getByRole('button', { name: '重新提交申请' }))
+    await waitFor(() => expect(resubmit).toHaveBeenCalledWith('用户 B 的申请'))
   })
 
   it('shows suspended accounts without exposing a resubmit form', async () => {

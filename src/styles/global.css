@@ -255,6 +255,7 @@ code { overflow-wrap: anywhere; }
 /* account gate */
 .auth-screen { min-height: 100vh; display: grid; place-items: center; padding: var(--space-3); background: radial-gradient(circle at top, var(--brand-soft), var(--canvas) 48%); }
 .auth-card { width: min(100%, 30rem); padding: var(--space-4); border: 1px solid var(--line); border-bottom: .45rem solid var(--brand-edge); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-card); }
+.auth-card, .auth-status-panel, .auth-status-panel__reason { overflow-wrap: anywhere; }
 .auth-card > h1 { margin-bottom: var(--space-3); }
 .auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
 .auth-tabs .pressable-button { min-width: 0; }

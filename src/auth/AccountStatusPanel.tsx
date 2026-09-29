@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAuth } from './AuthProvider'
 import type { AccountUser } from './types'
 
@@ -22,6 +22,11 @@ export const AccountStatusPanel = ({ user }: AccountStatusPanelProps) => {
   const [reason, setReason] = useState(user.applicationReason)
   const [reasonError, setReasonError] = useState<string | null>(null)
   const copy = user.status === 'pending' || user.status === 'suspended' ? statusCopy[user.status] : null
+
+  useEffect(() => {
+    setReason(user.applicationReason)
+    setReasonError(null)
+  }, [user.applicationReason, user.id, user.status])
 
   const submit = () => {
     const trimmed = reason.trim()

@@ -27,6 +27,7 @@ export interface AuthActions {
   logout(): Promise<void>
   resubmit(reason: string): Promise<AccountUser>
   refresh(): Promise<void>
+  clearError(): void
 }
 
 export interface AuthContextValue {
@@ -505,7 +506,11 @@ export const AuthProvider = ({
     return user
   }), [clearCurrent, publish, runMutation, writeCache])
 
-  const actions = useMemo<AuthActions>(() => ({ register, login, logout, resubmit, refresh }), [login, logout, refresh, register, resubmit])
+  const clearError = useCallback(() => {
+    if (mountedRef.current) setError(null)
+  }, [])
+
+  const actions = useMemo<AuthActions>(() => ({ register, login, logout, resubmit, refresh, clearError }), [clearError, login, logout, refresh, register, resubmit])
 
   useEffect(() => {
     mountedRef.current = true

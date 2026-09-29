@@ -76,6 +76,10 @@ describe('accessible learning shell', () => {
     expect(globalCss).toContain('@media (prefers-reduced-motion: reduce)')
   })
 
+  it('keeps account status copy safe from narrow-screen overflow', () => {
+    expect(globalCss).toContain('.auth-card, .auth-status-panel, .auth-status-panel__reason { overflow-wrap: anywhere; }')
+  })
+
   it('keeps growth and clause motion contracts available to the shared stylesheet', () => {
     expect(globalCss).toContain('@keyframes buddy-idle')
     expect(globalCss).toContain('@keyframes buddy-reward')

@@ -11,6 +11,11 @@ export const AuthPage = () => {
   const { state, actions, pending, error } = useAuth()
   const [mode, setMode] = useState<AuthFormMode>('login')
 
+  const selectMode = (nextMode: AuthFormMode) => {
+    actions.clearError()
+    setMode(nextMode)
+  }
+
   if (state.kind === 'loading') {
     return <main className="auth-loading" aria-live="polite">正在恢复账号…</main>
   }
@@ -47,7 +52,7 @@ export const AuthPage = () => {
         aria-selected={mode === 'login'}
         className="pressable-button"
         data-tone={mode === 'login' ? 'primary' : undefined}
-        onClick={() => setMode('login')}
+        onClick={() => selectMode('login')}
         disabled={pending}
       >登录</button>
       <button
@@ -58,7 +63,7 @@ export const AuthPage = () => {
         aria-selected={mode === 'register'}
         className="pressable-button"
         data-tone={mode === 'register' ? 'primary' : undefined}
-        onClick={() => setMode('register')}
+        onClick={() => selectMode('register')}
         disabled={pending}
       >注册</button>
     </div>

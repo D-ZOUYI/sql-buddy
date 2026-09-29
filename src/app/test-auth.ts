@@ -1,7 +1,7 @@
 import type { AuthApi } from '../auth/api'
 import type { AccountUser } from '../auth/types'
 
-export const testAuthExpiry = '2026-10-01T00:00:00.000Z'
+export const testAuthExpiry = '2099-01-01T00:00:00.000Z'
 export const approvedTestUser: AccountUser = {
   id: 'test-approved-user',
   username: '测试学员',

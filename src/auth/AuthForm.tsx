@@ -71,7 +71,15 @@ export const AuthForm = ({ mode }: AuthFormProps) => {
         type="text"
         autoComplete="username"
         value={username}
-        onChange={(event) => setUsername(event.target.value)}
+        onChange={(event) => {
+          setUsername(event.target.value)
+          setFieldErrors((previous) => {
+            if (previous.username === undefined) return previous
+            const next = { ...previous }
+            delete next.username
+            return next
+          })
+        }}
         aria-invalid={fieldErrors.username !== undefined}
         aria-describedby={describedBy('username', usernameErrorId)}
         disabled={pending}
@@ -88,7 +96,16 @@ export const AuthForm = ({ mode }: AuthFormProps) => {
           type={showPassword ? 'text' : 'password'}
           autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
           value={password}
-          onChange={(event) => setPassword(event.target.value)}
+          onChange={(event) => {
+            setPassword(event.target.value)
+            setFieldErrors((previous) => {
+              if (previous.password === undefined && previous.confirmPassword === undefined) return previous
+              const next = { ...previous }
+              delete next.password
+              delete next.confirmPassword
+              return next
+            })
+          }}
           aria-invalid={fieldErrors.password !== undefined}
           aria-describedby={describedBy('password', passwordErrorId)}
           disabled={pending}
@@ -114,7 +131,15 @@ export const AuthForm = ({ mode }: AuthFormProps) => {
             type={showConfirmPassword ? 'text' : 'password'}
             autoComplete="new-password"
             value={confirmPassword}
-            onChange={(event) => setConfirmPassword(event.target.value)}
+            onChange={(event) => {
+              setConfirmPassword(event.target.value)
+              setFieldErrors((previous) => {
+                if (previous.confirmPassword === undefined) return previous
+                const next = { ...previous }
+                delete next.confirmPassword
+                return next
+              })
+            }}
             aria-invalid={fieldErrors.confirmPassword !== undefined}
             aria-describedby={describedBy('confirmPassword', confirmPasswordErrorId)}
             disabled={pending}
@@ -136,7 +161,15 @@ export const AuthForm = ({ mode }: AuthFormProps) => {
           name="reason"
           autoComplete="off"
           value={reason}
-          onChange={(event) => setReason(event.target.value)}
+          onChange={(event) => {
+            setReason(event.target.value)
+            setFieldErrors((previous) => {
+              if (previous.reason === undefined) return previous
+              const next = { ...previous }
+              delete next.reason
+              return next
+            })
+          }}
           aria-invalid={fieldErrors.reason !== undefined}
           aria-describedby={describedBy('reason', reasonErrorId)}
           disabled={pending}
