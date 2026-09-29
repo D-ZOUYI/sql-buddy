@@ -43,6 +43,29 @@ const isResponseClosed = (response: ServerResponse): boolean => (
   response.destroyed || response.writableEnded || response.closed
 )
 
+const hasIncompleteRequestBody = (request: IncomingMessage): boolean => (
+  request.complete === false
+)
+
+const destroyUnreadRequest = (request: IncomingMessage): void => {
+  if (!request.destroyed) {
+    request.destroy()
+    return
+  }
+  if (request.socket != null && !request.socket.destroyed) request.socket.destroy()
+}
+
+const cancelResponseBody = (body: ReadableStream<Uint8Array>): void => {
+  const reader = body.getReader()
+  try {
+    void reader.cancel().catch(() => undefined)
+  } catch {
+    // A response body that is already closed is safe to discard.
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 const waitForDrain = (response: ServerResponse): Promise<boolean> => {
   if (isResponseClosed(response)) return Promise.resolve(false)
 
@@ -78,7 +101,27 @@ const writeWebResponse = async (request: IncomingMessage, response: ServerRespon
   })
   if (setCookies.length > 0) response.setHeader('set-cookie', setCookies)
 
-  if (request.method === 'HEAD' || result.body === null) {
+  const incompleteRequest = hasIncompleteRequestBody(request)
+  let requestCleanupDone = false
+  const closeUnreadRequest = (): void => {
+    if (requestCleanupDone) return
+    requestCleanupDone = true
+    response.off('finish', closeUnreadRequest)
+    response.off('close', closeUnreadRequest)
+    if (incompleteRequest) destroyUnreadRequest(request)
+  }
+  if (incompleteRequest) {
+    response.setHeader('connection', 'close')
+    response.once('finish', closeUnreadRequest)
+    response.once('close', closeUnreadRequest)
+  }
+
+  if (request.method === 'HEAD') {
+    if (result.body !== null) cancelResponseBody(result.body)
+    response.end()
+    return
+  }
+  if (result.body === null) {
     response.end()
     return
   }

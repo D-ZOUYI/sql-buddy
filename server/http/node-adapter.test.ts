@@ -46,13 +46,14 @@ class FakeResponse extends EventEmitter {
   }
 }
 
-const makeRequest = (method: string, chunks: string[] = []): IncomingMessage => Object.assign(
+const makeRequest = (method: string, chunks: string[] = [], complete?: boolean): IncomingMessage => Object.assign(
   Readable.from(chunks.map((chunk) => Buffer.from(chunk))),
   {
     method,
     url: '/api/test?query=1',
     headers: { host: 'localhost' },
     socket: { encrypted: false },
+    ...(complete === undefined ? {} : { complete }),
   },
 ) as unknown as IncomingMessage
 
@@ -107,6 +108,34 @@ describe('createNodeAdapter', () => {
     expect(response.headers.get('x-head-test')).toBe('present')
     expect(response.body).toBe('')
     expect(response.writableEnded).toBe(true)
+  })
+
+  it('cancels a non-null response body for HEAD requests', async () => {
+    let cancelled = false
+    const body = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled = true
+      },
+    })
+    const app: ApiApp = async () => new Response(body)
+    const response = new FakeResponse()
+
+    await createNodeAdapter(app)(makeRequest('HEAD'), asServerResponse(response))
+
+    expect(cancelled).toBe(true)
+    expect(response.writableEnded).toBe(true)
+  })
+
+  it('closes an incomplete request after transmitting the response', async () => {
+    const app: ApiApp = async () => new Response('body rejected', { status: 413 })
+    const request = makeRequest('POST', [], false)
+    const response = new FakeResponse()
+
+    await createNodeAdapter(app)(request, asServerResponse(response))
+
+    expect(response.headers.get('connection')).toBe('close')
+    expect(response.body).toBe('body rejected')
+    expect(request.destroyed).toBe(true)
   })
 
   it('passes non-GET request bodies through to the web Request', async () => {

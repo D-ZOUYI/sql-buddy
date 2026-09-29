@@ -1,6 +1,8 @@
+import { createConnection } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { describe, expect, it } from 'vitest'
 import { createApiServer, createServerLifecycle } from './index'
+import { JsonRequestError, jsonResponse, parseJson } from './http/json'
 
 describe('createApiServer', () => {
   it('maps adapter failures to the stable internal error response', async () => {
@@ -154,5 +156,73 @@ describe('server lifecycle', () => {
     const error = Object.assign(new Error('not running'), { code: 'ERR_SERVER_NOT_RUNNING' })
     closeCallback?.(error)
     expect(databaseCloseCount).toBe(1)
+  })
+})
+
+describe('incomplete request shutdown', () => {
+  it('returns 413 and closes an incomplete oversized request so server.close completes', async () => {
+    const server = createApiServer(async (request) => {
+      try {
+        await parseJson(request)
+        return jsonResponse({ ok: true })
+      } catch (error) {
+        if (error instanceof JsonRequestError) {
+          return jsonResponse({ error: { code: error.code, message: error.message } }, error.status)
+        }
+        throw error
+      }
+    })
+
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(0, '127.0.0.1', () => resolve())
+    })
+
+    const address = server.address() as AddressInfo
+    const response = await new Promise<string>((resolve, reject) => {
+      const socket = createConnection(address.port, '127.0.0.1')
+      let data = ''
+      const timer = setTimeout(() => {
+        socket.destroy()
+        reject(new Error('timed out waiting for closed incomplete request'))
+      }, 1_000)
+      socket.setEncoding('utf8')
+      socket.on('connect', () => {
+        socket.write([
+          'POST /api/auth/register HTTP/1.1',
+          'Host: 127.0.0.1',
+          'Connection: keep-alive',
+          'Content-Type: application/json',
+          'Content-Length: 1100001',
+          '',
+          '',
+        ].join('\r\n'))
+      })
+      socket.on('data', (chunk: string) => {
+        data += chunk
+        if (data.includes('\r\n0\r\n\r\n') || data.includes('error')) {
+          clearTimeout(timer)
+          resolve(data)
+        }
+      })
+      socket.on('error', (error) => {
+        clearTimeout(timer)
+        reject(error)
+      })
+      socket.on('close', () => {
+        clearTimeout(timer)
+        if (!data.includes('413')) reject(new Error(`unexpected response: ${data}`))
+      })
+    })
+
+    expect(response).toContain('413')
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('server.close timed out')), 1_000)
+      server.close((error) => {
+        clearTimeout(timer)
+        if (error) reject(error)
+        else resolve()
+      })
+    })
   })
 })

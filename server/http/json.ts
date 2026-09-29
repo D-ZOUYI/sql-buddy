@@ -29,6 +29,17 @@ const bodyTooLarge = (): JsonRequestError => new JsonRequestError(
   '请求体过大',
 )
 
+const cancelRequestBody = (request: Request): void => {
+  if (request.body === null) return
+  try {
+    const reader = request.body.getReader()
+    void reader.cancel().catch(() => undefined)
+    reader.releaseLock()
+  } catch {
+    // The adapter also closes incomplete request streams after the response.
+  }
+}
+
 const hasJsonContentType = (request: Request): boolean => {
   const value = request.headers.get('content-type')
   if (value === null) return false
@@ -53,7 +64,12 @@ const declaredLength = (request: Request, limit: number): number | null => {
 }
 
 const readRequestText = async (request: Request, limit: number): Promise<string> => {
-  declaredLength(request, limit)
+  try {
+    declaredLength(request, limit)
+  } catch (error) {
+    cancelRequestBody(request)
+    throw error
+  }
   if (request.body === null) throw invalidJson()
 
   const reader = request.body.getReader()
@@ -68,7 +84,7 @@ const readRequestText = async (request: Request, limit: number): Promise<string>
       chunks.push(next.value)
     }
   } catch (error) {
-    await reader.cancel().catch(() => undefined)
+    void reader.cancel().catch(() => undefined)
     if (error instanceof JsonRequestError) throw error
     throw invalidJson()
   } finally {
@@ -93,7 +109,10 @@ export const parseJson = async (
   request: Request,
   options: { readonly requireObject?: boolean; readonly maxBytes?: number } = {},
 ): Promise<unknown> => {
-  if (!hasJsonContentType(request)) throw invalidJson()
+  if (!hasJsonContentType(request)) {
+    cancelRequestBody(request)
+    throw invalidJson()
+  }
   let value: unknown
   try {
     value = JSON.parse(await readRequestText(request, options.maxBytes ?? MAX_JSON_BODY_BYTES)) as unknown
