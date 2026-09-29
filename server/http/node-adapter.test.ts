@@ -79,6 +79,21 @@ describe('createNodeAdapter', () => {
     expect(response.body).toBe('adapter body')
   })
 
+  it('preserves multiple Set-Cookie response headers as distinct values', async () => {
+    const headers = new Headers()
+    headers.append('set-cookie', 'session=one; Path=/')
+    headers.append('set-cookie', 'session=two; Path=/')
+    const app: ApiApp = async () => new Response('cookies', { headers })
+    const response = new FakeResponse()
+
+    await createNodeAdapter(app)(makeRequest('GET'), asServerResponse(response))
+
+    expect(response.headers.get('set-cookie')).toEqual([
+      'session=one; Path=/',
+      'session=two; Path=/',
+    ])
+  })
+
   it('does not write a body for HEAD requests', async () => {
     const app: ApiApp = async () => new Response('body omitted', {
       status: 202,

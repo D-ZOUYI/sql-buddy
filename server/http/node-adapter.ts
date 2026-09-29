@@ -72,7 +72,11 @@ const waitForDrain = (response: ServerResponse): Promise<boolean> => {
 
 const writeWebResponse = async (request: IncomingMessage, response: ServerResponse, result: Response): Promise<void> => {
   response.statusCode = result.status
-  result.headers.forEach((value, name) => response.setHeader(name, value))
+  const setCookies = result.headers.getSetCookie()
+  result.headers.forEach((value, name) => {
+    if (name !== 'set-cookie') response.setHeader(name, value)
+  })
+  if (setCookies.length > 0) response.setHeader('set-cookie', setCookies)
 
   if (request.method === 'HEAD' || result.body === null) {
     response.end()
