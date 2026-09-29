@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { createInitialProgress, recordSubmission } from '../../src/progress/rules'
 import type { ProgressState } from '../../src/progress/types'
-import { ProgressDomainError } from './service'
+import { createProgressService, ProgressDomainError, type ProgressServiceDependencies } from './service'
+import type { ProgressRepository } from '../db/progress'
 import { createTestApp } from '../test/create-test-app'
 
 const fixtures: Array<ReturnType<typeof createTestApp>> = []
@@ -63,6 +64,38 @@ describe('progress service', () => {
       lastRoute: '/stale',
     })).toThrowError(expect.objectContaining({ code: 'progress_conflict' }))
     expect(fixture.progress.load(seeded.user.id).state.lastRoute).toBe('/learn')
+  })
+
+  it('rolls back a guarded write when the repository fails after mutating SQLite', async () => {
+    const { fixture, seeded } = await approvedUser()
+    const initial = fixture.progress.load(seeded.user.id)
+    const before = fixture.progressRepository.findByUser(seeded.user.id)
+    if (before === null) throw new Error('missing_test_snapshot')
+    const real = fixture.progressRepository
+    const failingRepository: ProgressRepository = {
+      findByUser: (userId) => real.findByUser(userId),
+      insertInitial: (snapshot) => real.insertInitial(snapshot),
+      updateGuarded: (snapshot, expectedRevision) => {
+        const changed = real.updateGuarded(snapshot, expectedRevision)
+        if (changed) throw new Error('injected_after_update')
+        return changed
+      },
+      decideImportGuarded: (snapshot, expectedRevision) => real.decideImportGuarded(snapshot, expectedRevision),
+    }
+    const dependencies: ProgressServiceDependencies = {
+      database: fixture.database,
+      progress: failingRepository,
+      users: fixture.users,
+      clock: fixture.clock,
+    }
+    const failingService = createProgressService(dependencies)
+
+    expect(() => failingService.save(seeded.user.id, initial.revision, {
+      ...initial.state,
+      lastRoute: '/rolled-back',
+    })).toThrowError(new ProgressDomainError('internal_error'))
+    expect(fixture.database.isTransaction).toBe(false)
+    expect(fixture.progressRepository.findByUser(seeded.user.id)).toEqual(before)
   })
 
   it('rejects invalid and oversized states without mutating the snapshot', async () => {

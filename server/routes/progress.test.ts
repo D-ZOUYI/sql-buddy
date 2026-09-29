@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { createInitialProgress } from '../../src/progress/rules'
+import { createInitialProgress, recordSubmission } from '../../src/progress/rules'
 import { createTestApp, jsonRequest } from '../test/create-test-app'
 
 const fixtures: Array<ReturnType<typeof createTestApp>> = []
@@ -31,15 +31,35 @@ describe('progress routes', () => {
     expect(denied.status).toBe(403)
     await expect(denied.json()).resolves.toMatchObject({ error: { code: 'account_not_approved' } })
 
+    const rejected = await fixture.seedRejectedUser({ username: 'RouteReject' })
+    const rejectedResponse = await fixture.app(cookieRequest('/api/progress', 'GET', rejected.cookie))
+    expect(rejectedResponse.status).toBe(403)
+    await expect(rejectedResponse.json()).resolves.toEqual({
+      error: { code: 'account_not_approved', message: 'account_not_approved' },
+    })
+
+    const suspended = await fixture.seedSuspendedUser({ username: 'RouteSuspend' })
+    const suspendedResponse = await fixture.app(cookieRequest('/api/progress', 'GET', suspended.cookie))
+    expect(suspendedResponse.status).toBe(403)
+    await expect(suspendedResponse.json()).resolves.toMatchObject({ error: { code: 'account_not_approved' } })
+
     const approved = await fixture.seedUser({ username: 'RouteApprove', status: 'approved' })
     const loaded = await fixture.app(cookieRequest('/api/progress', 'GET', approved.cookie))
     expect(loaded.status).toBe(200)
-    await expect(loaded.json()).resolves.toEqual({
+    const loadedBody = await loaded.json()
+    expect(loadedBody).toEqual({
       state: createInitialProgress('2026-09-28'),
       revision: 0,
       importChoice: null,
       isInitial: true,
     })
+    const serialized = JSON.stringify(loadedBody)
+    for (const forbidden of ['payload_json', 'schema_version', 'password', 'passwordHash', 'passwordSalt', 'token', 'tokenHash', 'salt']) {
+      expect(serialized).not.toContain(forbidden)
+    }
+    const queryOverride = await fixture.app(cookieRequest('/api/progress?userId=other-user', 'GET', approved.cookie))
+    expect(queryOverride.status).toBe(200)
+    await expect(queryOverride.json()).resolves.toEqual(loadedBody)
   })
 
   it('supports guarded save/import/reset responses and rejects user id overrides', async () => {
@@ -75,6 +95,138 @@ describe('progress routes', () => {
     expect(unknown.status).toBe(404)
     const unsupported = await fixture.app(cookieRequest('/api/progress', 'PATCH', approved.cookie))
     expect(unsupported.status).toBe(404)
+  })
+
+  it('returns complete local and cloud import envelopes and permits exactly one decision', async () => {
+    const fixture = createTestApp()
+    fixtures.push(fixture)
+
+    const localUser = await fixture.seedApprovedUser({ username: 'RouteLocal' })
+    const localInitialResponse = await fixture.app(cookieRequest('/api/progress', 'GET', localUser.cookie))
+    const localInitial = await localInitialResponse.json() as {
+      readonly state: ReturnType<typeof createInitialProgress>
+      readonly revision: number
+    }
+    const localState = recordSubmission(localInitial.state, {
+      questionId: 'filter-1',
+      correct: true,
+      localDate: '2026-09-28',
+    })
+    const localImport = await fixture.app(cookieRequest('/api/progress/import', 'POST', localUser.cookie, {
+      choice: 'local',
+      state: localState,
+    }))
+    expect(localImport.status).toBe(200)
+    await expect(localImport.json()).resolves.toEqual({
+      state: { ...localState, revision: 1 },
+      revision: 1,
+      importChoice: 'local',
+      isInitial: false,
+    })
+    const repeatedLocal = await fixture.app(cookieRequest('/api/progress/import', 'POST', localUser.cookie, {
+      choice: 'cloud',
+    }))
+    expect(repeatedLocal.status).toBe(409)
+    await expect(repeatedLocal.json()).resolves.toMatchObject({ error: { code: 'import_already_decided' } })
+
+    const cloudUser = await fixture.seedApprovedUser({ username: 'RouteCloud' })
+    const cloudInitialResponse = await fixture.app(cookieRequest('/api/progress', 'GET', cloudUser.cookie))
+    const cloudInitial = await cloudInitialResponse.json() as {
+      readonly state: ReturnType<typeof createInitialProgress>
+    }
+    const cloudImport = await fixture.app(cookieRequest('/api/progress/import', 'POST', cloudUser.cookie, {
+      choice: 'cloud',
+    }))
+    expect(cloudImport.status).toBe(200)
+    await expect(cloudImport.json()).resolves.toEqual({
+      state: cloudInitial.state,
+      revision: 0,
+      importChoice: 'cloud',
+      isInitial: true,
+    })
+    const repeatedCloud = await fixture.app(cookieRequest('/api/progress/import', 'POST', cloudUser.cookie, {
+      choice: 'cloud',
+    }))
+    expect(repeatedCloud.status).toBe(409)
+    await expect(repeatedCloud.json()).resolves.toMatchObject({ error: { code: 'import_already_decided' } })
+  })
+
+  it('resets through HTTP with a guarded revision and preserves the import decision', async () => {
+    const fixture = createTestApp()
+    fixtures.push(fixture)
+    const user = await fixture.seedApprovedUser({ username: 'RouteReset' })
+    const initialResponse = await fixture.app(cookieRequest('/api/progress', 'GET', user.cookie))
+    const initial = await initialResponse.json() as {
+      readonly state: ReturnType<typeof createInitialProgress>
+      readonly revision: number
+    }
+    const imported = recordSubmission(initial.state, {
+      questionId: 'filter-1',
+      correct: true,
+      localDate: '2026-09-28',
+    })
+    const importResponse = await fixture.app(cookieRequest('/api/progress/import', 'POST', user.cookie, {
+      choice: 'local',
+      state: imported,
+    }))
+    expect(importResponse.status).toBe(200)
+
+    const reset = await fixture.app(cookieRequest('/api/progress/reset', 'POST', user.cookie, { baseRevision: 1 }))
+    expect(reset.status).toBe(200)
+    await expect(reset.json()).resolves.toEqual({
+      state: { ...createInitialProgress('2026-09-28'), revision: 2 },
+      revision: 2,
+      importChoice: 'local',
+      isInitial: false,
+    })
+    const staleReset = await fixture.app(cookieRequest('/api/progress/reset', 'POST', user.cookie, { baseRevision: 1 }))
+    expect(staleReset.status).toBe(409)
+    await expect(staleReset.json()).resolves.toMatchObject({ error: { code: 'progress_conflict' } })
+  })
+
+  it('maps request and stored snapshot size limits to safe errors without mutation or leakage', async () => {
+    const fixture = createTestApp()
+    fixtures.push(fixture)
+    const user = await fixture.seedApprovedUser({ username: 'RouteLimits' })
+    const initialResponse = await fixture.app(cookieRequest('/api/progress', 'GET', user.cookie))
+    const initial = await initialResponse.json()
+
+    const oversizedBody = new Request('http://test/api/progress', {
+      method: 'PUT',
+      headers: { cookie: user.cookie, 'content-type': 'application/json' },
+      body: 'x'.repeat(1_100_001),
+    })
+    const bodyTooLarge = await fixture.app(oversizedBody)
+    expect(bodyTooLarge.status).toBe(413)
+    await expect(bodyTooLarge.json()).resolves.toMatchObject({ error: { code: 'body_too_large' } })
+
+    const stateTooLarge = await fixture.app(cookieRequest('/api/progress', 'PUT', user.cookie, {
+      baseRevision: 0,
+      state: { ...(initial as { state: ReturnType<typeof createInitialProgress> }).state, lastRoute: 'x'.repeat(1_050_000) },
+    }))
+    expect(stateTooLarge.status).toBe(413)
+    await expect(stateTooLarge.json()).resolves.toMatchObject({ error: { code: 'progress_too_large' } })
+    const unchanged = await fixture.app(cookieRequest('/api/progress', 'GET', user.cookie))
+    await expect(unchanged.json()).resolves.toEqual(initial)
+  })
+
+  it('returns a generic error for corrupted stored snapshots without payload or SQL details', async () => {
+    const fixture = createTestApp()
+    fixtures.push(fixture)
+    const user = await fixture.seedApprovedUser({ username: 'RouteCorrupt' })
+    fixture.database.prepare(`
+      INSERT INTO progress_snapshots(user_id, schema_version, revision, payload_json, import_choice, import_decided_at, updated_at)
+      VALUES (?, ?, ?, ?, NULL, NULL, ?)
+    `).run(user.user.id, 2, 0, '{corrupted-payload-json', fixture.clock.now().toISOString())
+
+    const response = await fixture.app(cookieRequest('/api/progress', 'GET', user.cookie))
+    expect(response.status).toBe(500)
+    const body = await response.json()
+    expect(body).toEqual({ error: { code: 'internal_error', message: '服务器暂时不可用' } })
+    const serialized = JSON.stringify(body)
+    for (const forbidden of ['payload_json', 'progress_snapshots', 'corrupted-payload-json', 'invalid_progress_snapshot', 'server/progress']) {
+      expect(serialized).not.toContain(forbidden)
+    }
   })
 
   it('maps malformed JSON and oversized request bodies without exposing internals', async () => {
