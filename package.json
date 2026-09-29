@@ -7,11 +7,18 @@
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "test": "vitest run",
+    "dev": "concurrently -k -n web,api \"npm:dev:web -- --host 127.0.0.1\" \"npm:dev:api\"",
+    "dev:web": "vite",
+    "dev:api": "tsx watch server/index.ts",
+    "build": "tsc -b && tsc -p tsconfig.server.json --noEmit && vite build && tsup server/index.ts --format esm --platform node --out-dir dist-server --clean",
+    "start": "node dist-server/index.js",
+    "test": "npm run test:client && npm run test:server",
+    "test:client": "vitest run",
+    "test:server": "vitest run --config vitest.server.config.ts",
     "test:watch": "vitest",
-    "coverage": "vitest run --coverage",
+    "coverage": "npm run coverage:client && npm run coverage:server",
+    "coverage:client": "vitest run --coverage --coverage.reportsDirectory=coverage/client",
+    "coverage:server": "vitest run --config vitest.server.config.ts --coverage --coverage.reportsDirectory=coverage/server",
     "e2e": "playwright test"
   },
   "dependencies": {
@@ -23,11 +30,15 @@
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.6",
+    "@types/node": "^26.6.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.5",
     "@vitejs/plugin-react": "^6.1.1",
     "@vitest/coverage-v8": "^4.1.11",
+    "concurrently": "^10.0.5",
     "jsdom": "^30.0.1",
+    "tsup": "^8.5.1",
+    "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vite": "^8.2.2",
     "vitest": "^4.1.11"

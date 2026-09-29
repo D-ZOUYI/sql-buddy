@@ -2,7 +2,10 @@
 .worktrees/
 node_modules/
 dist/
+dist-server/
 coverage/
+data/
+.env
 playwright-report/
 test-results/
 blob-report/
