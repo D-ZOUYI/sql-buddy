@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { ServerConfig } from '../config.js'
 import { createApiApp, type ApiApp } from '../app.js'
 import { createAuditRepository, type AuditRepository } from '../db/audit.js'
@@ -5,7 +6,11 @@ import { openDatabase, type SqlBuddyDatabase } from '../db/database.js'
 import { migrateDatabase } from '../db/migrations.js'
 import { createSessionRepository, type SessionRepository } from '../db/sessions.js'
 import { createUserRepository, type UserRepository } from '../db/users.js'
-import { createAuthService, type AuthClock, type AuthService } from '../auth/service.js'
+import { createAuthService, type AuthClock, type AuthService, type PublicUser } from '../auth/service.js'
+import { hashPassword } from '../auth/password.js'
+import { normalizeUsername } from '../auth/username.js'
+import { createAdminService, type AdminService } from '../admin/service.js'
+import type { UserStatus } from '../db/types.js'
 
 export interface TestClock extends AuthClock {
   set(value: string | Date): void
@@ -32,11 +37,46 @@ export interface TestApp {
   readonly database: SqlBuddyDatabase
   readonly config: ServerConfig
   readonly auth: AuthService
+  readonly admin: AdminService
   readonly users: UserRepository
   readonly sessions: SessionRepository
   readonly audit: AuditRepository
   readonly clock: TestClock
+  adminUser?: PublicUser
+  adminCookie?: string
+  register(input?: string | Partial<{
+    username: string
+    password: string
+    confirmPassword: string
+    reason: string
+  }>): Promise<TestSession>
+  loginCookie(input: { username: string; password: string } | string, password?: string): Promise<string>
+  seedAdmin(input?: SeedAdminInput): Promise<TestSession & { readonly password: string }>
   close(): void
+}
+
+export interface TestSession extends PublicUser {
+  readonly response: Response
+  readonly user: PublicUser
+  readonly cookie: string
+}
+
+export interface SeedAdminInput {
+  readonly username?: string
+  readonly password?: string
+  readonly reason?: string
+  readonly status?: UserStatus
+}
+
+const readSession = async (response: Response): Promise<TestSession> => {
+  const body = await response.clone().json() as { user?: PublicUser }
+  if (!response.ok || body.user === undefined) throw new Error('test_session_request_failed')
+  return {
+    ...body.user,
+    response,
+    user: body.user,
+    cookie: response.headers.get('set-cookie') ?? '',
+  }
 }
 
 export const createTestApp = (overrides: Partial<ServerConfig> = {}): TestApp => {
@@ -56,17 +96,100 @@ export const createTestApp = (overrides: Partial<ServerConfig> = {}): TestApp =>
     const audit = createAuditRepository(database)
     const clock = createClock('2026-09-28T08:00:00.000Z')
     const auth = createAuthService({ database, users, sessions, audit, clock })
-    const app = createApiApp({ config, auth })
+    const admin = createAdminService({ database, users, audit, clock })
+    const app = createApiApp({ config, auth, admin })
     let closed = false
-    return {
+    let fixture: TestApp
+    const register = async (input: Partial<{
+      username: string
+      password: string
+      confirmPassword: string
+      reason: string
+    }> | string = {}): Promise<TestSession> => {
+      const values = typeof input === 'string' ? { username: input } : input
+      const password = values.password ?? '12345678'
+      const response = await app(jsonRequest('/api/auth/register', 'POST', {
+        username: values.username ?? 'SQL学员1',
+        password,
+        confirmPassword: values.confirmPassword ?? password,
+        reason: values.reason ?? '测试学习 SQL',
+      }, config))
+      return readSession(response)
+    }
+    const loginCookie = async (
+      input: { username: string; password: string } | string,
+      password = '12345678',
+    ): Promise<string> => {
+      const credentials = typeof input === 'string' ? { username: input, password } : input
+      const response = await app(jsonRequest('/api/auth/login', 'POST', credentials, config))
+      const session = await readSession(response)
+      return session.cookie
+    }
+    const seedAdmin = async (input: SeedAdminInput = {}): Promise<TestSession & { readonly password: string }> => {
+      const password = input.password ?? '12345678'
+      const normalized = normalizeUsername((input.username ?? 'TestAdmin').trim())
+      const storedPassword = await hashPassword(password)
+      const id = randomUUID()
+      const now = clock.now().toISOString()
+      const status = input.status ?? 'approved'
+      const reason = input.reason ?? '本地测试管理员初始化'
+      database.exec('BEGIN IMMEDIATE')
+      try {
+        users.insert({
+          id,
+          usernameDisplay: normalized.display,
+          usernameKey: normalized.key,
+          passwordSalt: storedPassword.salt,
+          passwordHash: storedPassword.hash,
+          role: 'admin',
+          status,
+          applicationReason: reason,
+          now,
+        })
+        audit.append({
+          id: randomUUID(),
+          actorUserId: id,
+          targetUserId: id,
+          action: 'applied',
+          reason,
+          createdAt: now,
+        })
+        if (status === 'approved') {
+          audit.append({
+            id: randomUUID(),
+            actorUserId: id,
+            targetUserId: id,
+            action: 'approved',
+            reason: null,
+            createdAt: now,
+          })
+        }
+        database.exec('COMMIT')
+      } catch (error) {
+        if (database.isTransaction) database.exec('ROLLBACK')
+        throw error
+      }
+      const session = await readSession(await app(jsonRequest('/api/auth/login', 'POST', {
+        username: normalized.display,
+        password,
+      }, config)))
+      fixture.adminUser = session.user
+      fixture.adminCookie = session.cookie
+      return { ...session, password }
+    }
+    fixture = {
       app,
       database,
       config,
       auth,
+      admin,
       users,
       sessions,
       audit,
       clock,
+      register,
+      loginCookie,
+      seedAdmin,
       close() {
         if (!closed && database.isOpen) {
           closed = true
@@ -74,6 +197,7 @@ export const createTestApp = (overrides: Partial<ServerConfig> = {}): TestApp =>
         }
       },
     }
+    return fixture
   } catch (error) {
     if (database.isOpen) database.close()
     throw error

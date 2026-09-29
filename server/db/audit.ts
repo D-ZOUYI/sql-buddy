@@ -44,7 +44,7 @@ export const createAuditRepository = (database: SqlBuddyDatabase): AuditReposito
     SELECT ${auditColumns}
     FROM review_audit
     WHERE target_user_id = ?
-    ORDER BY created_at ASC, id ASC
+    ORDER BY created_at ASC, rowid ASC
   `)
 
   return {
