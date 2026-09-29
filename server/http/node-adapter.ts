@@ -1,6 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
 import type { ApiApp } from '../app.js'
+import {
+  markNodeRequestBody,
+  requestBodyNeedsTransportCleanup,
+} from './json.js'
 
 export type NodeRequestHandler = (request: IncomingMessage, response: ServerResponse) => Promise<void>
 
@@ -36,7 +40,7 @@ const toWebRequest = (request: IncomingMessage): Request => {
     body: Readable.toWeb(request) as ReadableStream<Uint8Array>,
     duplex: 'half',
   }
-  return new Request(url, init)
+  return markNodeRequestBody(new Request(url, init))
 }
 
 const isResponseClosed = (response: ServerResponse): boolean => (
@@ -47,12 +51,74 @@ const hasIncompleteRequestBody = (request: IncomingMessage): boolean => (
   request.complete === false
 )
 
-const destroyUnreadRequest = (request: IncomingMessage): void => {
-  if (!request.destroyed) {
-    request.destroy()
+const REQUEST_BODY_DRAIN_TIMEOUT_MS = 250
+
+const drainWebRequestBody = async (request: Request): Promise<void> => {
+  if (request.body === null) return
+
+  const reader = request.body.getReader()
+  let timeout: NodeJS.Timeout | undefined
+  let timedOut = false
+  const drain = (async (): Promise<void> => {
+    try {
+      while (!(await reader.read()).done) {
+        // Discard unread request bytes without buffering them.
+      }
+    } catch {
+      // The transport may close while the bounded drain is in progress.
+    } finally {
+      try {
+        reader.releaseLock()
+      } catch {
+        // The timeout may already have released the lock.
+      }
+    }
+  })()
+  const timeoutResult = new Promise<void>((resolve) => {
+    timeout = setTimeout(() => {
+      timedOut = true
+      resolve()
+    }, REQUEST_BODY_DRAIN_TIMEOUT_MS)
+  })
+
+  await Promise.race([drain, timeoutResult])
+  if (timeout !== undefined) clearTimeout(timeout)
+  if (timedOut) {
+    try {
+      reader.releaseLock()
+    } catch {
+      // The stream may have completed at the same time as the timeout.
+    }
+  }
+}
+
+const closeRequestSocketGracefully = (request: IncomingMessage): void => {
+  const socket = request.socket
+  if (socket == null || socket.destroyed) return
+
+  let fallbackTimer: NodeJS.Timeout | undefined
+  let socketClosed = false
+  const onClose = (): void => {
+    socketClosed = true
+    if (fallbackTimer !== undefined) clearTimeout(fallbackTimer)
+    socket.off('close', onClose)
+  }
+
+  socket.once('close', onClose)
+  try {
+    socket.end()
+  } catch {
+    onClose()
+    socket.destroy()
     return
   }
-  if (request.socket != null && !request.socket.destroyed) request.socket.destroy()
+  if (socketClosed) return
+
+  fallbackTimer = setTimeout(() => {
+    socket.off('close', onClose)
+    if (!socket.destroyed) socket.destroy()
+  }, 250)
+  fallbackTimer.unref()
 }
 
 const cancelResponseBody = (body: ReadableStream<Uint8Array>): void => {
@@ -93,7 +159,16 @@ const waitForDrain = (response: ServerResponse): Promise<boolean> => {
   })
 }
 
-const writeWebResponse = async (request: IncomingMessage, response: ServerResponse, result: Response): Promise<void> => {
+const writeWebResponse = async (
+  request: IncomingMessage,
+  webRequest: Request,
+  response: ServerResponse,
+  result: Response,
+  requestBodyNeedsCleanup: boolean,
+): Promise<void> => {
+  const incompleteRequest = hasIncompleteRequestBody(request) || requestBodyNeedsCleanup
+  if (incompleteRequest) await drainWebRequestBody(webRequest)
+
   response.statusCode = result.status
   const setCookies = result.headers.getSetCookie()
   result.headers.forEach((value, name) => {
@@ -101,19 +176,20 @@ const writeWebResponse = async (request: IncomingMessage, response: ServerRespon
   })
   if (setCookies.length > 0) response.setHeader('set-cookie', setCookies)
 
-  const incompleteRequest = hasIncompleteRequestBody(request)
+
   let requestCleanupDone = false
-  const closeUnreadRequest = (): void => {
+  const finishRequestCleanup = (): void => {
     if (requestCleanupDone) return
     requestCleanupDone = true
-    response.off('finish', closeUnreadRequest)
-    response.off('close', closeUnreadRequest)
-    if (incompleteRequest) destroyUnreadRequest(request)
+    response.off('finish', finishRequestCleanup)
+    response.off('close', finishRequestCleanup)
+    if (incompleteRequest) closeRequestSocketGracefully(request)
   }
   if (incompleteRequest) {
+    response.shouldKeepAlive = false
     response.setHeader('connection', 'close')
-    response.once('finish', closeUnreadRequest)
-    response.once('close', closeUnreadRequest)
+    response.once('finish', finishRequestCleanup)
+    response.once('close', finishRequestCleanup)
   }
 
   if (request.method === 'HEAD') {
@@ -163,7 +239,13 @@ const writeWebResponse = async (request: IncomingMessage, response: ServerRespon
 export const createNodeAdapter = (app: ApiApp): NodeRequestHandler => async (request, response) => {
   const webRequest = toWebRequest(request)
   const webResponse = await app(webRequest)
-  await writeWebResponse(request, response, webResponse)
+  await writeWebResponse(
+    request,
+    webRequest,
+    response,
+    webResponse,
+    requestBodyNeedsTransportCleanup(webRequest),
+  )
 }
 
 export const handleNodeRequest = async (

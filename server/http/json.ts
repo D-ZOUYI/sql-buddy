@@ -17,6 +17,22 @@ export class JsonRequestError extends Error {
   }
 }
 
+const nodeOwnedBodies = new WeakSet<Request>()
+const bodiesNeedingTransportCleanup = new WeakSet<Request>()
+
+export const markNodeRequestBody = <T extends Request>(request: T): T => {
+  nodeOwnedBodies.add(request)
+  return request
+}
+
+export const markRequestBodyForTransportCleanup = (request: Request): void => {
+  bodiesNeedingTransportCleanup.add(request)
+}
+
+export const requestBodyNeedsTransportCleanup = (request: Request): boolean => (
+  bodiesNeedingTransportCleanup.has(request)
+)
+
 const invalidJson = (): JsonRequestError => new JsonRequestError(
   'invalid_json',
   400,
@@ -33,7 +49,8 @@ const cancelRequestBody = (request: Request): void => {
   if (request.body === null) return
   try {
     const reader = request.body.getReader()
-    void reader.cancel().catch(() => undefined)
+    if (!nodeOwnedBodies.has(request)) void reader.cancel().catch(() => undefined)
+    else markRequestBodyForTransportCleanup(request)
     reader.releaseLock()
   } catch {
     // The adapter also closes incomplete request streams after the response.
@@ -84,7 +101,11 @@ const readRequestText = async (request: Request, limit: number): Promise<string>
       chunks.push(next.value)
     }
   } catch (error) {
-    void reader.cancel().catch(() => undefined)
+    if (nodeOwnedBodies.has(request)) {
+      markRequestBodyForTransportCleanup(request)
+    } else {
+      void reader.cancel().catch(() => undefined)
+    }
     if (error instanceof JsonRequestError) throw error
     throw invalidJson()
   } finally {

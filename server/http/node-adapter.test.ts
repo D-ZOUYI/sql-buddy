@@ -7,6 +7,7 @@ import { createNodeAdapter } from './node-adapter'
 
 class FakeResponse extends EventEmitter {
   statusCode = 0
+  shouldKeepAlive = true
   writableEnded = false
   destroyed = false
   closed = false
@@ -46,13 +47,36 @@ class FakeResponse extends EventEmitter {
   }
 }
 
-const makeRequest = (method: string, chunks: string[] = [], complete?: boolean): IncomingMessage => Object.assign(
+class FakeSocket extends EventEmitter {
+  encrypted = false
+  destroyed = false
+  ended = false
+
+  end(): this {
+    this.ended = true
+    this.emit('close')
+    return this
+  }
+
+  destroy(): this {
+    this.destroyed = true
+    this.emit('close')
+    return this
+  }
+}
+
+const makeRequest = (
+  method: string,
+  chunks: string[] = [],
+  complete?: boolean,
+  socket: FakeSocket = new FakeSocket(),
+): IncomingMessage => Object.assign(
   Readable.from(chunks.map((chunk) => Buffer.from(chunk))),
   {
     method,
     url: '/api/test?query=1',
     headers: { host: 'localhost' },
-    socket: { encrypted: false },
+    socket,
     ...(complete === undefined ? {} : { complete }),
   },
 ) as unknown as IncomingMessage
@@ -128,14 +152,28 @@ describe('createNodeAdapter', () => {
 
   it('closes an incomplete request after transmitting the response', async () => {
     const app: ApiApp = async () => new Response('body rejected', { status: 413 })
-    const request = makeRequest('POST', [], false)
+    const socket = new FakeSocket()
+    const request = makeRequest('POST', [], false, socket)
     const response = new FakeResponse()
 
     await createNodeAdapter(app)(request, asServerResponse(response))
 
     expect(response.headers.get('connection')).toBe('close')
+    expect(response.shouldKeepAlive).toBe(false)
     expect(response.body).toBe('body rejected')
-    expect(request.destroyed).toBe(true)
+    expect(socket.ended).toBe(true)
+    expect(socket.destroyed).toBe(false)
+  })
+
+  it('preserves the default connection behavior for complete requests', async () => {
+    const app: ApiApp = async () => new Response('complete')
+    const request = makeRequest('POST', ['done'], true)
+    const response = new FakeResponse()
+
+    await createNodeAdapter(app)(request, asServerResponse(response))
+
+    expect(response.headers.get('connection')).toBeUndefined()
+    expect(request.destroyed).toBe(false)
   })
 
   it('passes non-GET request bodies through to the web Request', async () => {

@@ -225,4 +225,74 @@ describe('incomplete request shutdown', () => {
       })
     })
   })
+
+  it('flushes a complete oversized body as a full 413 response without resetting the socket', async () => {
+    const server = createApiServer(async (request) => {
+      try {
+        await parseJson(request)
+        return jsonResponse({ ok: true })
+      } catch (error) {
+        if (error instanceof JsonRequestError) {
+          return jsonResponse({ error: { code: error.code, message: error.message } }, error.status)
+        }
+        throw error
+      }
+    })
+
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(0, '127.0.0.1', () => resolve())
+    })
+
+    const address = server.address() as AddressInfo
+    const body = JSON.stringify({ payload: 'x'.repeat(1_100_000) })
+    const response = await new Promise<string>((resolve, reject) => {
+      const socket = createConnection(address.port, '127.0.0.1')
+      let data = ''
+      let responseComplete = false
+      const timer = setTimeout(() => {
+        socket.destroy()
+        reject(new Error('timed out waiting for complete oversized response'))
+      }, 2_000)
+      socket.setEncoding('utf8')
+      socket.on('connect', () => {
+        socket.write([
+          'POST /api/auth/register HTTP/1.1',
+          'Host: 127.0.0.1',
+          'Connection: keep-alive',
+          'Content-Type: application/json',
+          `Content-Length: ${Buffer.byteLength(body)}`,
+          '',
+          body,
+        ].join('\r\n'))
+      })
+      socket.on('data', (chunk: string) => {
+        data += chunk
+        if (!responseComplete && data.includes('\r\n0\r\n\r\n')) {
+          responseComplete = true
+          socket.end()
+        }
+      })
+      socket.on('error', (error) => {
+        clearTimeout(timer)
+        reject(error)
+      })
+      socket.on('close', () => {
+        clearTimeout(timer)
+        if (!responseComplete) reject(new Error(`incomplete response: ${data}`))
+        else resolve(data)
+      })
+    })
+
+    expect(response).toContain('HTTP/1.1 413')
+    expect(response).toContain('body_too_large')
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('server.close timed out')), 1_000)
+      server.close((error) => {
+        clearTimeout(timer)
+        if (error) reject(error)
+        else resolve()
+      })
+    })
+  })
 })
