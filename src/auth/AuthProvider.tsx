@@ -162,6 +162,8 @@ export const AuthProvider = ({
   const refreshRef = useRef<() => Promise<void>>(() => Promise.resolve())
   const unauthorizedCheckRef = useRef<Promise<void> | null>(null)
   const logoutPendingRef = useRef(false)
+  const cacheIdentityRef = useRef<string | null | undefined>(undefined)
+  const externalRevalidationRef = useRef<Promise<void> | null>(null)
 
   const publish = useCallback((next: AuthState) => {
     stateRef.current = next
@@ -182,6 +184,7 @@ export const AuthProvider = ({
 
   const clearCache = useCallback(() => {
     try { resources.storage?.removeItem(ACCOUNT_CACHE_KEY) } catch { /* storage is optional */ }
+    cacheIdentityRef.current = null
   }, [resources.storage])
 
   const writeCache = useCallback((user: AccountUser, expiresAt: string) => {
@@ -196,6 +199,7 @@ export const AuthProvider = ({
       }
       const value = JSON.stringify({ user: publicUser, expiresAt })
       resources.storage?.setItem(ACCOUNT_CACHE_KEY, value)
+      cacheIdentityRef.current = user.id
     } catch { /* continue in memory */ }
   }, [resources.storage])
 
@@ -203,6 +207,7 @@ export const AuthProvider = ({
     let raw: string | null
     try { raw = resources.storage?.getItem(ACCOUNT_CACHE_KEY) ?? null } catch { return null }
     const parsed = parseCache(raw)
+    cacheIdentityRef.current = parsed?.user.id ?? null
     if (parsed === null || !isFutureExpiry(parsed.expiresAt, nowRef.current)) {
       if (raw !== null) clearCache()
       return null
@@ -442,6 +447,29 @@ export const AuthProvider = ({
     })
   }, [beginPending, clearCurrent, endPending, enqueue, publish, publishSession, readCache])
 
+  const revalidateExternalIdentity = useCallback((force = false): Promise<void> => {
+    if (!force && externalRevalidationRef.current !== null) return externalRevalidationRef.current
+    const previousKey = sessionKeyRef.current
+    const previousId = currentUserRef.current?.id ?? null
+    // The cleanup callback must run while the old identity is still captured;
+    // App uses it to dispose the old progress coordinator synchronously.
+    notifyCleared(previousKey, previousId)
+    sessionKeyRef.current = null
+    currentUserRef.current = null
+    mutationGenerationRef.current += 1
+    refreshPromiseRef.current = null
+    unauthorizedCheckRef.current = null
+    if (mountedRef.current) {
+      setError(null)
+      publish({ kind: 'loading' })
+    }
+    const pending = bootstrap().finally(() => {
+      if (externalRevalidationRef.current === pending) externalRevalidationRef.current = null
+    })
+    externalRevalidationRef.current = pending
+    return pending
+  }, [bootstrap, notifyCleared, publish])
+
   const register = useCallback((input: RegisterInput) => runMutation(async (generation) => {
     const result = await clientRef.current.register(input)
     const session = readSessionResult(result)
@@ -466,7 +494,7 @@ export const AuthProvider = ({
     return runMutation(async (generation) => {
       logoutPendingRef.current = true
       try {
-        await clientRef.current.logout()
+        await clientRef.current.logout(previousId ?? undefined)
         // A refresh or newer mutation may have superseded this request while
         // the server was processing it. Only the current successful logout may
         // clear the active identity and notify progress cleanup.
@@ -483,21 +511,24 @@ export const AuthProvider = ({
     })
   }, [clearCache, notifyCleared, publish, runMutation])
 
-  const resubmit = useCallback((reason: string) => runMutation(async (generation) => {
-    const current = stateRef.current
-    if (current.kind !== 'authenticated') throw new ApiError(401, 'unauthorized', '请先登录')
-    const user = readResubmittedUser(await clientRef.current.resubmit(reason))
-    if (generation !== mutationGenerationRef.current || !mountedRef.current) throw new AuthOperationSupersededError()
-    if (user.id !== current.user.id || currentUserRef.current?.id !== current.user.id) throw invalidResponse()
-    if (!isFutureExpiry(current.expiresAt, nowRef.current)) {
-      clearCurrent(true)
-      throw new ApiError(401, 'session_expired', '登录已过期，请重新登录')
-    }
-    publish({ ...current, user, offline: false })
-    writeCache(user, current.expiresAt)
-    mutationGenerationRef.current += 1
-    return user
-  }), [clearCurrent, publish, runMutation, writeCache])
+  const resubmit = useCallback((reason: string) => {
+    const expectedUserId = currentUserRef.current?.id ?? undefined
+    return runMutation(async (generation) => {
+      const current = stateRef.current
+      if (current.kind !== 'authenticated') throw new ApiError(401, 'unauthorized', '请先登录')
+      const user = readResubmittedUser(await clientRef.current.resubmit(reason, expectedUserId))
+      if (generation !== mutationGenerationRef.current || !mountedRef.current) throw new AuthOperationSupersededError()
+      if (user.id !== current.user.id || currentUserRef.current?.id !== current.user.id) throw invalidResponse()
+      if (!isFutureExpiry(current.expiresAt, nowRef.current)) {
+        clearCurrent(true)
+        throw new ApiError(401, 'session_expired', '登录已过期，请重新登录')
+      }
+      publish({ ...current, user, offline: false })
+      writeCache(user, current.expiresAt)
+      mutationGenerationRef.current += 1
+      return user
+    })
+  }, [clearCurrent, publish, runMutation, writeCache])
 
   const clearError = useCallback(() => {
     if (mountedRef.current) setError(null)
@@ -521,6 +552,10 @@ export const AuthProvider = ({
     const unsubscribe = subscribedTransport.onAuthInvalidated((code) => {
       // The logout request owns any auth invalidation it may emit. A failed
       // request must remain retryable with the current local identity intact.
+      if (code === 'account_changed') {
+        void revalidateExternalIdentity(true).catch(() => undefined)
+        return
+      }
       if (logoutPendingRef.current) return
       if (code === 'unauthorized') {
         void revalidateUnauthorized().catch(() => undefined)
@@ -529,7 +564,7 @@ export const AuthProvider = ({
       }
     })
     return unsubscribe
-  }, [revalidateUnauthorized, resources.transport])
+  }, [revalidateExternalIdentity, revalidateUnauthorized, resources.transport])
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined
@@ -540,12 +575,48 @@ export const AuthProvider = ({
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined
+    const revalidate = () => {
+      if (stateRef.current.kind !== 'authenticated') return
+      void refreshRef.current().catch(() => undefined)
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') revalidate()
+    }
+    window.addEventListener('focus', revalidate)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('focus', revalidate)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
     const onStorage = (event: StorageEvent) => {
-      if (event.key === ACCOUNT_CACHE_KEY || event.key === null) cacheGenerationRef.current += 1
+      if (event.key === ACCOUNT_CACHE_KEY) {
+        const cached = parseCache(event.newValue)
+        const nextId = cached?.user.id ?? null
+        const currentId = currentUserRef.current?.id ?? null
+        const sameCurrentIdentity = currentId !== null && nextId === currentId
+        const samePendingCache = currentId === null && nextId === cacheIdentityRef.current
+        cacheGenerationRef.current += 1
+        cacheIdentityRef.current = nextId
+        if (sameCurrentIdentity || samePendingCache) return
+        void revalidateExternalIdentity(true).catch(() => undefined)
+        return
+      }
+      if (event.key === null) {
+        const shouldRevalidate = currentUserRef.current !== null
+          || cacheIdentityRef.current !== undefined
+          || stateRef.current.kind === 'loading'
+        cacheGenerationRef.current += 1
+        cacheIdentityRef.current = null
+        if (shouldRevalidate) void revalidateExternalIdentity(true).catch(() => undefined)
+      }
     }
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)
-  }, [])
+  }, [revalidateExternalIdentity])
 
   useEffect(() => {
     if (state.kind !== 'authenticated') return undefined

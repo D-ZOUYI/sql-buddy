@@ -77,7 +77,7 @@ describe('AuthProvider', () => {
     const client = fakeClient({
       register: vi.fn().mockResolvedValue({ user: { ...user, username: 'new' }, expiresAt: future }),
       login: vi.fn().mockResolvedValue({ user, expiresAt: future }),
-      resubmit: vi.fn().mockResolvedValue(rejected),
+      resubmit: vi.fn((_reason: string, _expectedUserId?: string) => Promise.resolve(rejected)),
     })
     const ui = userEvent.setup()
     render(<AuthProvider client={client as never}><Probe /></AuthProvider>)
@@ -87,6 +87,7 @@ describe('AuthProvider', () => {
     await ui.click(screen.getByRole('button', { name: 'login' }))
     await ui.click(screen.getByRole('button', { name: 'resubmit' }))
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('rejected'))
+    expect(client.resubmit).toHaveBeenCalledWith('补充理由', 'u1')
     const saved = JSON.parse(window.localStorage.getItem(ACCOUNT_CACHE_KEY) ?? '{}')
     expect(saved).toEqual({ user: rejected, expiresAt: future })
     expect(JSON.stringify(saved)).not.toContain('secret')
@@ -162,12 +163,13 @@ describe('AuthProvider', () => {
 
   it('clears state and calls cleanup once after successful logout', async () => {
     const cleanup = vi.fn()
-    const client = fakeClient({ logout: vi.fn().mockResolvedValue(undefined) })
+    const client = fakeClient({ logout: vi.fn((_expectedUserId?: string) => Promise.resolve(undefined)) })
     const ui = userEvent.setup()
     render(<AuthProvider client={client as never} onSessionCleared={cleanup}><Probe /></AuthProvider>)
     await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('authenticated'))
     await ui.click(screen.getByRole('button', { name: 'logout' }))
     await waitFor(() => expect(screen.getByTestId('kind')).toHaveTextContent('signed-out'))
+    expect(client.logout).toHaveBeenCalledWith('u1')
     expect(cleanup).toHaveBeenCalledTimes(1)
     expect(cleanup).toHaveBeenCalledWith('u1')
     expect(window.localStorage.getItem(ACCOUNT_CACHE_KEY)).toBeNull()
@@ -320,6 +322,41 @@ describe('AuthProvider', () => {
     act(() => listener?.('admin_forbidden'))
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('suspended'))
     expect(client.session).toHaveBeenCalledTimes(2)
+  })
+
+  it('cleans the old identity on account_changed even while logout is pending', async () => {
+    let listener: ((code: string) => void) | undefined
+    const transport = {
+      request: vi.fn(),
+      onAuthInvalidated: vi.fn((fn) => { listener = fn as (code: string) => void; return () => undefined }),
+    }
+    const logoutRequest = deferred<void>()
+    const revalidation = deferred<unknown>()
+    const replacement = { ...user, id: 'u2', username: 'Cookie新账户' }
+    const session = vi.fn()
+      .mockResolvedValueOnce({ user, expiresAt: future })
+      .mockReturnValueOnce(revalidation.promise)
+    const cleanup = vi.fn()
+    const client = fakeClient({ session, logout: vi.fn((_expectedUserId?: string) => logoutRequest.promise) })
+    let invokeLogout!: () => Promise<void>
+    const Capture = () => {
+      invokeLogout = useAuth().actions.logout
+      return <Probe />
+    }
+    render(<AuthProvider client={client as never} transport={transport as never} onSessionCleared={cleanup}><Capture /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u1'))
+
+    const logout = invokeLogout()
+    await waitFor(() => expect(client.logout).toHaveBeenCalledWith('u1'))
+    act(() => listener?.('account_changed'))
+    expect(cleanup).toHaveBeenCalledWith('u1')
+    expect(screen.getByTestId('kind')).toHaveTextContent('loading')
+
+    logoutRequest.resolve()
+    await expect(logout).rejects.toBeInstanceOf(AuthOperationSupersededError)
+    await waitFor(() => expect(client.session).toHaveBeenCalledTimes(2))
+    revalidation.resolve({ user: replacement, expiresAt: future })
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u2'))
   })
 
   it('revalidates unauthorized events so an old account response cannot clear a newer account', async () => {
@@ -491,6 +528,146 @@ describe('AuthProvider', () => {
     await waitFor(() => expect(screen.getByTestId('offline')).toHaveTextContent('true'))
     expect(screen.getByTestId('status')).toHaveTextContent('approved')
     expect(JSON.parse(window.localStorage.getItem(ACCOUNT_CACHE_KEY) ?? '{}').user.id).toBe('u2')
+  })
+
+  it('synchronously clears the old identity before revalidating a cross-tab cache switch', async () => {
+    const cleanup = vi.fn()
+    const replacement = { ...user, id: 'u2', username: '跨标签账户' }
+    const revalidation = deferred<unknown>()
+    const session = vi.fn()
+      .mockResolvedValueOnce({ user, expiresAt: future })
+      .mockReturnValueOnce(revalidation.promise)
+    const client = fakeClient({ session })
+    render(<AuthProvider client={client as never} onSessionCleared={cleanup}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u1'))
+
+    const cached = JSON.stringify({ user: replacement, expiresAt: future })
+    window.localStorage.setItem(ACCOUNT_CACHE_KEY, cached)
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: ACCOUNT_CACHE_KEY, newValue: cached })))
+
+    expect(cleanup).toHaveBeenCalledTimes(1)
+    expect(cleanup).toHaveBeenCalledWith('u1')
+    expect(screen.getByTestId('kind')).toHaveTextContent('loading')
+    expect(screen.getByTestId('user-id')).toBeEmptyDOMElement()
+    await waitFor(() => expect(client.session).toHaveBeenCalledTimes(2))
+
+    revalidation.resolve({ user: replacement, expiresAt: future })
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u2'))
+  })
+
+  it('ignores an in-flight old bootstrap response after a cross-tab identity switch', async () => {
+    const oldBootstrap = deferred<unknown>()
+    const replacementBootstrap = deferred<unknown>()
+    const replacement = { ...user, id: 'u2', username: '最新账户' }
+    const session = vi.fn()
+      .mockReturnValueOnce(oldBootstrap.promise)
+      .mockReturnValueOnce(replacementBootstrap.promise)
+    const client = fakeClient({ session })
+    render(<AuthProvider client={client as never}><Probe /></AuthProvider>)
+    await waitFor(() => expect(client.session).toHaveBeenCalledTimes(1))
+
+    const cached = JSON.stringify({ user: replacement, expiresAt: future })
+    window.localStorage.setItem(ACCOUNT_CACHE_KEY, cached)
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: ACCOUNT_CACHE_KEY, newValue: cached })))
+    oldBootstrap.resolve({ user, expiresAt: future })
+    await act(async () => { await Promise.resolve() })
+
+    expect(screen.getByTestId('kind')).toHaveTextContent('loading')
+    expect(screen.getByTestId('user-id')).toBeEmptyDOMElement()
+    expect(JSON.parse(window.localStorage.getItem(ACCOUNT_CACHE_KEY) ?? '{}').user.id).toBe('u2')
+    await waitFor(() => expect(client.session).toHaveBeenCalledTimes(2))
+
+    replacementBootstrap.resolve({ user: replacement, expiresAt: future })
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u2'))
+  })
+
+  it('invalidates each newer cache identity while an external revalidation is queued', async () => {
+    const oldBootstrap = deferred<unknown>()
+    const staleReplacement = deferred<unknown>()
+    const latestReplacement = deferred<unknown>()
+    const userB = { ...user, id: 'u2', username: '待审核账户' }
+    const userC = { ...user, id: 'u3', username: '最终账户' }
+    const session = vi.fn()
+      .mockReturnValueOnce(oldBootstrap.promise)
+      .mockReturnValueOnce(staleReplacement.promise)
+      .mockReturnValueOnce(latestReplacement.promise)
+    const client = fakeClient({ session })
+    render(<AuthProvider client={client as never}><Probe /></AuthProvider>)
+    await waitFor(() => expect(client.session).toHaveBeenCalledTimes(1))
+
+    const cacheB = JSON.stringify({ user: userB, expiresAt: future })
+    window.localStorage.setItem(ACCOUNT_CACHE_KEY, cacheB)
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: ACCOUNT_CACHE_KEY, newValue: cacheB })))
+    oldBootstrap.resolve({ user, expiresAt: future })
+    await waitFor(() => expect(client.session).toHaveBeenCalledTimes(2))
+
+    const cacheC = JSON.stringify({ user: userC, expiresAt: future })
+    window.localStorage.setItem(ACCOUNT_CACHE_KEY, cacheC)
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: ACCOUNT_CACHE_KEY, newValue: cacheC })))
+
+    staleReplacement.resolve({ user: userB, expiresAt: future })
+    await act(async () => { await Promise.resolve() })
+    expect(screen.getByTestId('kind')).toHaveTextContent('loading')
+    expect(JSON.parse(window.localStorage.getItem(ACCOUNT_CACHE_KEY) ?? '{}').user.id).toBe('u3')
+    await waitFor(() => expect(client.session).toHaveBeenCalledTimes(3))
+
+    latestReplacement.resolve({ user: userC, expiresAt: future })
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u3'))
+  })
+
+  it('does not revalidate or clear when another tab rewrites the same account cache', async () => {
+    const cleanup = vi.fn()
+    const client = fakeClient()
+    render(<AuthProvider client={client as never} onSessionCleared={cleanup}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u1'))
+    const cached = JSON.stringify({ user, expiresAt: future })
+    window.localStorage.setItem(ACCOUNT_CACHE_KEY, cached)
+
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: ACCOUNT_CACHE_KEY, newValue: cached })))
+    await act(async () => { await Promise.resolve() })
+
+    expect(client.session).toHaveBeenCalledTimes(1)
+    expect(cleanup).not.toHaveBeenCalled()
+    expect(screen.getByTestId('user-id')).toHaveTextContent('u1')
+  })
+
+  it('does not retain the old identity when a cross-tab switch cannot be revalidated', async () => {
+    const cleanup = vi.fn()
+    const replacement = { ...user, id: 'u2', username: '未知账户' }
+    const session = vi.fn()
+      .mockResolvedValueOnce({ user, expiresAt: future })
+      .mockRejectedValueOnce(new NetworkError())
+    const client = fakeClient({ session })
+    render(<AuthProvider client={client as never} onSessionCleared={cleanup}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u1'))
+
+    const cached = JSON.stringify({ user: replacement, expiresAt: future })
+    window.localStorage.setItem(ACCOUNT_CACHE_KEY, cached)
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: ACCOUNT_CACHE_KEY, newValue: cached })))
+
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u2'))
+    expect(screen.getByTestId('offline')).toHaveTextContent('true')
+    expect(screen.getByTestId('user-id')).not.toHaveTextContent('u1')
+    expect(cleanup).toHaveBeenCalledWith('u1')
+  })
+
+  it('revalidates once when the browser regains focus and visibility', async () => {
+    const revalidation = deferred<unknown>()
+    const session = vi.fn()
+      .mockResolvedValueOnce({ user, expiresAt: future })
+      .mockReturnValueOnce(revalidation.promise)
+    const client = fakeClient({ session })
+    render(<AuthProvider client={client as never}><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u1'))
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await waitFor(() => expect(client.session).toHaveBeenCalledTimes(2))
+    revalidation.resolve({ user, expiresAt: future })
+    await waitFor(() => expect(screen.getByTestId('user-id')).toHaveTextContent('u1'))
+    expect(client.session).toHaveBeenCalledTimes(2)
   })
 
   it('does not restore a cache for a decoder TypeError', async () => {

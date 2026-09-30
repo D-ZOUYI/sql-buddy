@@ -8,7 +8,8 @@ import { AuthPage } from './AuthPage'
 import { AccountMenu } from './AccountMenu'
 import { AdminPage } from '../admin/AdminPage'
 import type { AdminApi } from '../admin/types'
-import type { ApiTransport } from '../api/client'
+import { getApiTransport, type ApiTransport } from '../api/client'
+import { createAccountTransport } from '../api/account-transport'
 
 export interface ApprovedAppProps {
   readonly adminApi?: AdminApi
@@ -38,7 +39,10 @@ const useCurrentHashRoute = (): AppRoute | null => {
 
 export const ApprovedApp = ({ adminApi, transport, progressApi, registerProgressCleanup }: ApprovedAppProps = {}) => {
   const { state, actions } = useAuth()
-  const progressClient = useMemo(() => progressApi ?? createProgressApi(transport), [progressApi, transport])
+  const userId = useMemo(() => state.kind === 'authenticated' ? state.user.id : null, [state.kind, state.kind === 'authenticated' ? state.user.id : null])
+  const baseTransport = useMemo(() => transport ?? getApiTransport(), [transport])
+  const scopedTransport = useMemo(() => userId === null ? baseTransport : createAccountTransport(baseTransport, userId), [baseTransport, userId])
+  const progressClient = useMemo(() => progressApi ?? createProgressApi(scopedTransport), [progressApi, scopedTransport])
   const route = useCurrentHashRoute()
   const requestedRouteRef = useRef<AppRoute | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
@@ -82,7 +86,7 @@ export const ApprovedApp = ({ adminApi, transport, progressApi, registerProgress
       <AccountMenu variant="mobile" />
       <AccountMenu variant="desktop" />
     </header>
-    <AdminPage api={adminApi} transport={transport} />
+    <AdminPage key={state.user.id} api={adminApi} transport={scopedTransport} />
   </div>
   if (route === null || route.kind === 'auth' || route.kind === 'admin') return <main className="auth-loading" aria-live="polite">正在打开账号页面…</main>
   return <RemoteProgressGate key={state.user.id} userId={state.user.id} api={progressClient} authOffline={state.offline} registerCleanup={registerProgressCleanup} verifySession={actions.refresh}>

@@ -19,6 +19,32 @@ const cookieRequest = (path: string, method: string, cookie: string, body?: unkn
 }
 
 describe('progress routes', () => {
+  it('rejects stale account-bound requests before loading or mutating another account', async () => {
+    const fixture = createTestApp()
+    fixtures.push(fixture)
+    const first = await fixture.seedApprovedUser({ username: 'BoundFirst' })
+    const second = await fixture.seedApprovedUser({ username: 'BoundSecond' })
+    const initial = createInitialProgress('2026-09-28')
+    const candidate = recordSubmission(initial, { questionId: 'filter-1', correct: true, localDate: '2026-09-28' })
+    const requests = [
+      cookieRequest('/api/progress', 'GET', second.cookie),
+      cookieRequest('/api/progress', 'PUT', second.cookie, { baseRevision: 0, state: candidate }),
+      cookieRequest('/api/progress/import', 'POST', second.cookie, { choice: 'local', state: candidate }),
+      cookieRequest('/api/progress/reset', 'POST', second.cookie, { baseRevision: 0 }),
+    ]
+    for (const request of requests) {
+      request.headers.set('x-sql-buddy-user', first.user.id)
+      const response = await fixture.app(request)
+      expect(response.status).toBe(403)
+      await expect(response.json()).resolves.toMatchObject({ error: { code: 'account_changed' } })
+    }
+    const current = cookieRequest('/api/progress', 'GET', second.cookie)
+    current.headers.set('x-sql-buddy-user', second.user.id)
+    const response = await fixture.app(current)
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toMatchObject({ revision: 0, state: initial, importChoice: null })
+  })
+
   it('authorizes the entire namespace before matching and allows approved learners', async () => {
     const fixture = createTestApp()
     fixtures.push(fixture)

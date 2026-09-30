@@ -20,6 +20,30 @@ describe('admin routes', () => {
     for (const fixture of fixtures.splice(0)) fixture.close()
   })
 
+  it('rejects stale admin identity without performing actions as the new administrator', async () => {
+    const fixture = createTestApp()
+    fixtures.push(fixture)
+    const first = await fixture.seedAdmin({ username: 'BoundAdminA' })
+    const second = await fixture.seedAdmin({ username: 'BoundAdminB' })
+    const learner = await fixture.register({ username: 'BoundPending' })
+    const requests = [
+      cookieRequest('/api/admin/users', 'GET', second.cookie),
+      cookieRequest(`/api/admin/users/${learner.user.id}`, 'GET', second.cookie),
+      cookieRequest(`/api/admin/users/${learner.user.id}/approve`, 'POST', second.cookie),
+    ]
+    for (const request of requests) {
+      request.headers.set('x-sql-buddy-user', first.user.id)
+      const response = await fixture.app(request)
+      expect(response.status).toBe(403)
+      await expect(response.json()).resolves.toMatchObject({ error: { code: 'account_changed' } })
+    }
+    const current = cookieRequest(`/api/admin/users/${learner.user.id}`, 'GET', second.cookie)
+    current.headers.set('x-sql-buddy-user', second.user.id)
+    const response = await fixture.app(current)
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toMatchObject({ user: { status: 'pending' }, audit: [{ action: 'applied' }] })
+  })
+
   it('requires an approved administrator session and can review a learner', async () => {
     const test = createTestApp()
     fixtures.push(test)

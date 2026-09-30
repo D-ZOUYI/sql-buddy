@@ -10,6 +10,7 @@ import {
   parseJsonObject,
 } from '../http/json.js'
 import type { RequestLimiter } from '../http/rate-limit.js'
+import { checkAccountIdentity } from '../http/account-identity.js'
 
 export interface AuthRouteDependencies {
   readonly config: ServerConfig
@@ -110,6 +111,11 @@ export const handleAuthRoute = async (
     }
 
     if (request.method === 'POST' && path === '/api/auth/logout') {
+      const authenticated = dependencies.auth.authenticate(token)
+      if (authenticated !== null) {
+        const identityError = checkAccountIdentity(request, authenticated.user.id)
+        if (identityError !== null) return identityError
+      }
       dependencies.auth.logout(token)
       return noContentResponse({ 'set-cookie': clearSessionCookie(dependencies.config) })
     }
@@ -127,6 +133,8 @@ export const handleAuthRoute = async (
       if (authenticated === null) {
         return jsonResponse({ error: { code: 'unauthenticated', message: '请先登录' } }, 401)
       }
+      const identityError = checkAccountIdentity(request, authenticated.user.id)
+      if (identityError !== null) return identityError
       const body = await parseJsonObject(request)
       const user = dependencies.auth.resubmit(authenticated.user.id, body.reason as string)
       return jsonResponse({ user })

@@ -29,6 +29,30 @@ describe('auth routes', () => {
     for (const fixture of fixtures.splice(0)) fixture.close()
   })
 
+  it('rejects old-tab logout and resubmission without changing the new account', async () => {
+    const fixture = createTestApp()
+    fixtures.push(fixture)
+    const first = await fixture.seedRejectedUser({ username: 'BoundAuthA' })
+    const second = await fixture.seedRejectedUser({ username: 'BoundAuthB' })
+    for (const request of [
+      cookieRequest('/api/auth/logout', 'POST', second.cookie, fixture.config),
+      cookieRequest('/api/auth/application', 'PATCH', second.cookie, fixture.config, { reason: '来自旧账号的理由' }),
+    ]) {
+      request.headers.set('x-sql-buddy-user', first.user.id)
+      const response = await fixture.app(request)
+      expect(response.status).toBe(403)
+      expect(response.headers.get('set-cookie')).toBeNull()
+      await expect(response.json()).resolves.toMatchObject({ error: { code: 'account_changed' } })
+    }
+    const unchanged = await fixture.app(cookieRequest('/api/auth/session', 'GET', second.cookie, fixture.config))
+    await expect(unchanged.json()).resolves.toMatchObject({ user: second.user })
+    const matching = cookieRequest('/api/auth/application', 'PATCH', second.cookie, fixture.config, { reason: '当前账号的理由' })
+    matching.headers.set('x-sql-buddy-user', second.user.id)
+    const updated = await fixture.app(matching)
+    expect(updated.status).toBe(200)
+    await expect(updated.json()).resolves.toMatchObject({ user: { id: second.user.id, status: 'pending' } })
+  })
+
   it('registers pending, exposes the session, and logs out with a cleared cookie', async () => {
     const test = createTestApp()
     fixtures.push(test)

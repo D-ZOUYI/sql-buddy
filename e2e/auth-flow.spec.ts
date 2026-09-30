@@ -3,6 +3,7 @@ import { expect, request as createRequest, test, type Page, type TestInfo } from
 import { createInitialProgress, submitProgress } from '../src/progress/rules'
 import { beijingDate } from '../src/progress/growth/dates'
 import { PROGRESS_STORAGE_KEY } from '../src/progress/storage'
+import { cloudProgressCacheKey } from '../src/progress/remote/cache'
 import { E2E_ADMIN_PASSWORD, E2E_ADMIN_USERNAME } from '../server/scripts/prepare-e2e'
 
 const ADMIN_STATE_FILE = resolve('test-results/fixture-admin-state.json')
@@ -311,6 +312,72 @@ test('logout clears the learning shell and returns to the account form', async (
   await logoutFromAccountMenu(page)
   await expect(page.getByRole('heading', { name: '登录 SQL 搭子' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '学习路径' })).not.toBeVisible()
+})
+
+test('switching accounts in another tab replaces the old learning owner without mixing progress', async ({ page }, testInfo) => {
+  await clearBrowserSession(page)
+  const first = await approveAndLogin(page, testInfo)
+  await expect(page.getByRole('heading', { name: '学习路径' })).toBeVisible()
+  await expect.poll(async () => {
+    const response = await page.request.get('/api/progress')
+    return (await response.json() as { state: { lastRoute: string } }).state.lastRoute
+  }).toBe('#/learn')
+  const initialResponse = await page.request.get('/api/progress')
+  const initial = await initialResponse.json() as { state: ReturnType<typeof createInitialProgress>; revision: number }
+  const earned = submitProgress(initial.state, {
+    questionId: 'filter-1', correct: true, localDate: beijingDate(new Date()),
+  }).state
+  const saved = await page.request.put('/api/progress', {
+    headers: { origin: ADMIN_ORIGIN }, data: { baseRevision: initial.revision, state: earned },
+  })
+  expect(saved.ok()).toBe(true)
+  await page.goto('/#/stats')
+  await page.reload()
+  await expect(page.getByTestId('stats-xp')).toHaveText('15')
+
+  const separate = await createRequest.newContext({ baseURL: ADMIN_ORIGIN })
+  try {
+    const username = `${first.username}B`
+    const registered = await separate.post('/api/auth/register', {
+      headers: { origin: ADMIN_ORIGIN },
+      data: { username, password: LEARNER_PASSWORD, confirmPassword: LEARNER_PASSWORD, reason: '另一个标签账号' },
+    })
+    expect(registered.status()).toBe(201)
+    const second = (await registered.json() as { user: LearnerIdentity }).user
+    await approve(second.id)
+    const otherTab = await page.context().newPage()
+    try {
+      await otherTab.goto('/#/learn')
+      await expect(otherTab.getByRole('heading', { name: '学习路径' })).toBeVisible()
+      await logoutFromAccountMenu(otherTab)
+      await expect(otherTab.getByRole('heading', { name: '登录 SQL 搭子' })).toBeVisible()
+      await loginInUi(otherTab, second.username)
+      await expect(otherTab.getByRole('heading', { name: '学习路径' })).toBeVisible()
+      // The first document stays open throughout; no reload can hide a stale owner.
+      const compact = page.getByRole('button', { name: '打开账号菜单' })
+      if (await compact.isVisible().catch(() => false)) {
+        await compact.click()
+        await expect(page.getByRole('region', { name: '账号信息' }).getByText(second.username, { exact: true })).toBeVisible()
+      } else {
+        await expect(page.getByText(second.username, { exact: true })).toBeVisible()
+      }
+      await page.goto('/#/stats')
+      await expect(page.getByTestId('stats-xp')).toHaveText('0')
+      expect(await page.evaluate((key) => localStorage.getItem(key), cloudProgressCacheKey(first.id))).toBeNull()
+      const secondProgress = await page.request.get('/api/progress')
+      expect(secondProgress.ok()).toBe(true)
+      expect((await secondProgress.json() as { state: { xp: number } }).state.xp).toBe(0)
+
+      // Confirm A's cloud record independently without changing the shared browser cookie.
+      const login = await separate.post('/api/auth/login', {
+        headers: { origin: ADMIN_ORIGIN }, data: { username: first.username, password: LEARNER_PASSWORD },
+      })
+      expect(login.ok()).toBe(true)
+      const firstProgress = await separate.get('/api/progress')
+      expect(firstProgress.ok()).toBe(true)
+      expect((await firstProgress.json() as { state: { xp: number } }).state.xp).toBe(15)
+    } finally { await otherTab.close() }
+  } finally { await separate.dispose() }
 })
 
 test('administrator can log out directly from the review route', async ({ page }) => {

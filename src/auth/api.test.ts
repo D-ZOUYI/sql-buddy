@@ -5,6 +5,16 @@ import type { AccountUser } from './types'
 const user: AccountUser = { id: 'u1', username: 'SQL学员', role: 'learner', status: 'approved', applicationReason: '学习', rejectionReason: null }
 
 describe('auth api', () => {
+  it('binds account mutations to the identity captured by the caller', async () => {
+    const request = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ user })
+    const api = createAuthApi({ request, onAuthInvalidated: () => () => undefined })
+    await api.logout('u1')
+    await api.resubmit('新理由', 'u1')
+    expect(new Headers(request.mock.calls[0]?.[1]?.headers).get('x-sql-buddy-user')).toBe('u1')
+    expect(new Headers(request.mock.calls[1]?.[1]?.headers).get('x-sql-buddy-user')).toBe('u1')
+    expect(new Headers(request.mock.calls[1]?.[1]?.headers).get('content-type')).toBe('application/json')
+  })
+
   it('uses exact endpoint methods and JSON bodies while validating envelopes', async () => {
     const request = vi.fn()
       .mockResolvedValueOnce({ user, expiresAt: '2026-10-01T00:00:00.000Z' })

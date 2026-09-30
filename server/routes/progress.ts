@@ -6,6 +6,7 @@ import {
 } from '../progress/service.js'
 import { parseSessionCookie } from '../http/cookies.js'
 import { JsonRequestError, jsonResponse, parseJsonObject } from '../http/json.js'
+import { checkAccountIdentity } from '../http/account-identity.js'
 
 export interface ProgressRouteDependencies {
   readonly auth: AuthService
@@ -77,6 +78,8 @@ export const handleProgressRoute = async (
     if (authenticated === null) return unauthorized()
     if (authenticated.user.status !== 'approved') return notApproved()
     const userId = authenticated.user.id
+    const identityError = checkAccountIdentity(request, userId)
+    if (identityError !== null) return identityError
 
     if (pathname === '/api/progress' && request.method === 'GET') {
       return jsonResponse(dependencies.progress.load(userId))

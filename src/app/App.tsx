@@ -1,11 +1,11 @@
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useRef } from 'react'
 import { AuthProvider } from '../auth/AuthProvider'
 import { ApprovedApp } from '../auth/ApprovedApp'
 import type { AuthApi } from '../auth/api'
 import { getApiTransport, type ApiTransport } from '../api/client'
 import type { AdminApi } from '../admin/types'
 import { LearningRouter } from './LearningRouter'
-import { createProgressApi, type ProgressApi } from '../progress/remote/api'
+import type { ProgressApi } from '../progress/remote/api'
 import { clearCloudProgressCache } from '../progress/remote/cache'
 import type { RegisterProgressCleanup } from '../progress/remote/RemoteProgressGate'
 
@@ -20,7 +20,6 @@ export interface AppProps {
 
 export const App = ({ authClient, adminApi, transport, progressApi }: AppProps = {}) => {
   const sharedTransport = transport ?? getApiTransport()
-  const progressClient = useMemo(() => progressApi ?? createProgressApi(sharedTransport), [progressApi, sharedTransport])
   const cleanupRef = useRef(new Map<string, () => void>())
   const registerCleanup = useCallback<RegisterProgressCleanup>((userId, cleanup) => {
     cleanupRef.current.set(userId, cleanup)
@@ -34,6 +33,6 @@ export const App = ({ authClient, adminApi, transport, progressApi }: AppProps =
     try { clearCloudProgressCache(window.localStorage, userId) } catch { /* Storage may be unavailable. */ }
   }, [])
   return <AuthProvider client={authClient} transport={sharedTransport} onSessionCleared={clearSessionProgress}>
-    <ApprovedApp adminApi={adminApi} transport={sharedTransport} progressApi={progressClient} registerProgressCleanup={registerCleanup} />
+    <ApprovedApp adminApi={adminApi} transport={sharedTransport} progressApi={progressApi} registerProgressCleanup={registerCleanup} />
   </AuthProvider>
 }

@@ -157,7 +157,7 @@ describe('AuthPage', () => {
     await userEvent.clear(reason)
     await userEvent.type(reason, '补充后的学习目标')
     await userEvent.click(screen.getByRole('button', { name: '重新提交申请' }))
-    await waitFor(() => expect(resubmit).toHaveBeenCalledWith('补充后的学习目标'))
+    await waitFor(() => expect(resubmit).toHaveBeenCalledWith('补充后的学习目标', 'learner-1'))
     expect(client.logout).not.toHaveBeenCalled()
     expect(screen.queryByText('学习路径')).not.toBeInTheDocument()
   })
@@ -192,7 +192,7 @@ describe('AuthPage', () => {
     view.rerender(<AuthProvider client={client}><AccountStatusPanel user={second} /></AuthProvider>)
     expect(await screen.findByLabelText('申请理由')).toHaveValue('用户 B 的申请')
     await userEvent.click(screen.getByRole('button', { name: '重新提交申请' }))
-    await waitFor(() => expect(resubmit).toHaveBeenCalledWith('用户 B 的申请'))
+    await waitFor(() => expect(resubmit).toHaveBeenCalledWith('用户 B 的申请', 'learner-a'))
   })
 
   it('shows suspended accounts without exposing a resubmit form', async () => {

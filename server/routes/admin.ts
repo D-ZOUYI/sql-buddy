@@ -1,6 +1,7 @@
 import type { AuthService } from '../auth/service.js'
 import { parseSessionCookie } from '../http/cookies.js'
 import { JsonRequestError, jsonResponse, parseJsonObject } from '../http/json.js'
+import { checkAccountIdentity } from '../http/account-identity.js'
 import {
   AdminDomainError,
   isAdminDomainError,
@@ -104,6 +105,8 @@ export const handleAdminRoute = async (
       throw new AdminDomainError('admin_forbidden')
     }
     const actorId = authenticated.user.id
+    const identityError = checkAccountIdentity(request, actorId)
+    if (identityError !== null) return identityError
     const route = matchPath(pathname)
     if (route === null) return null
 

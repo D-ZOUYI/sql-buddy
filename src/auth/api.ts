@@ -1,4 +1,5 @@
 import { ApiError, type ApiTransport } from '../api/client'
+import { createAccountTransport } from '../api/account-transport'
 import {
   isAccountUser,
   isIsoExpiry,
@@ -28,8 +29,8 @@ export interface AuthApi {
   session(): Promise<SessionEnvelope>
   register(input: RegisterInput): Promise<AuthSessionResult>
   login(input: LoginInput): Promise<AuthSessionResult>
-  logout(): Promise<void>
-  resubmit(reason: string): Promise<AccountUser>
+  logout(expectedUserId?: string): Promise<void>
+  resubmit(reason: string, expectedUserId?: string): Promise<AccountUser>
 }
 
 const jsonInit = (method: 'POST' | 'PATCH', body: Record<string, string>): RequestInit => ({
@@ -78,11 +79,13 @@ export const createAuthApi = (transport: ApiTransport): AuthApi => ({
     }))
     return readAuthenticatedSession(result)
   },
-  async logout() {
-    const result = await transport.request<unknown>('/api/auth/logout', { method: 'POST' })
+  async logout(expectedUserId) {
+    const scoped = expectedUserId === undefined ? transport : createAccountTransport(transport, expectedUserId)
+    const result = await scoped.request<unknown>('/api/auth/logout', { method: 'POST' })
     if (result !== null) throw invalidResponse()
   },
-  async resubmit(reason) {
-    return readUserEnvelope(await transport.request<unknown>('/api/auth/application', jsonInit('PATCH', { reason })))
+  async resubmit(reason, expectedUserId) {
+    const scoped = expectedUserId === undefined ? transport : createAccountTransport(transport, expectedUserId)
+    return readUserEnvelope(await scoped.request<unknown>('/api/auth/application', jsonInit('PATCH', { reason })))
   },
 })
