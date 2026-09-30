@@ -154,8 +154,15 @@ export const parseJsonObject = async (request: Request): Promise<Record<string, 
   return value as Record<string, unknown>
 }
 
-const jsonHeaders = (headers?: HeadersInit): Headers => {
+const privateResponseHeaders = (headers?: HeadersInit): Headers => {
   const result = new Headers(headers)
+  // Account responses must never be reused for a different Cookie identity.
+  result.set('cache-control', 'no-store')
+  return result
+}
+
+const jsonHeaders = (headers?: HeadersInit): Headers => {
+  const result = privateResponseHeaders(headers)
   if (!result.has('content-type')) result.set('content-type', 'application/json; charset=utf-8')
   return result
 }
@@ -174,5 +181,5 @@ export const errorResponse = jsonErrorResponse
 
 export const noContentResponse = (headers?: HeadersInit): Response => new Response(null, {
   status: 204,
-  headers: new Headers(headers),
+  headers: privateResponseHeaders(headers),
 })

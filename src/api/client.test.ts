@@ -2,6 +2,14 @@ import { describe, expect, it, vi } from 'vitest'
 import { ApiError, createApiTransport, NetworkError } from './client'
 
 describe('api transport', () => {
+  it('bypasses HTTP caches even if a caller requests cached account responses', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ user: null })))
+    await createApiTransport(fetcher).request('/api/auth/session', { cache: 'force-cache' })
+    expect(fetcher).toHaveBeenCalledWith('/api/auth/session', expect.objectContaining({
+      cache: 'no-store', credentials: 'same-origin', signal: expect.any(AbortSignal),
+    }))
+  })
+
   it('uses same-origin credentials, maps JSON errors, handles 204 and isolates listeners', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
@@ -31,6 +39,113 @@ describe('api transport', () => {
       code: 'admin_forbidden', status: 403,
     })
     expect(invalidations).toEqual(['admin_forbidden'])
+  })
+
+  it('invalidates authenticated state for an account-changed response', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
+      error: { code: 'account_changed', message: '当前账号已切换' },
+    }), { status: 403, headers: { 'content-type': 'application/json' } }))
+    const transport = createApiTransport(fetcher)
+    const invalidations: string[] = []
+    transport.onAuthInvalidated((code) => invalidations.push(code))
+
+    await expect(transport.request('/api/progress')).rejects.toMatchObject({
+      code: 'account_changed', status: 403,
+    })
+    expect(invalidations).toEqual(['account_changed'])
+  })
+
+  it('turns a fetch deadline into NetworkError without publishing a late 401', async () => {
+    vi.useFakeTimers()
+    try {
+      let resolveFetch: ((response: Response) => void) | undefined
+      const fetcher = vi.fn<typeof fetch>().mockImplementation(() => new Promise<Response>((resolve) => {
+        resolveFetch = resolve
+      }))
+      const transport = createApiTransport(fetcher)
+      const invalidations: string[] = []
+      transport.onAuthInvalidated((code) => invalidations.push(code))
+
+      const request = transport.request('/api/progress')
+      const rejected = expect(request).rejects.toBeInstanceOf(NetworkError)
+      await vi.advanceTimersByTimeAsync(15_000)
+      await rejected
+
+      resolveFetch?.(new Response(JSON.stringify({ error: { code: 'unauthorized', message: '登录已失效' } }), {
+        status: 401, headers: { 'content-type': 'application/json' },
+      }))
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(invalidations).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('applies the deadline while reading a response body', async () => {
+    vi.useFakeTimers()
+    try {
+      const response = {
+        ok: true,
+        status: 200,
+        text: vi.fn().mockRejectedValue(new Error('text unavailable')),
+        json: vi.fn().mockImplementation(() => new Promise<unknown>(() => undefined)),
+      } as unknown as Response
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response)
+
+      const request = createApiTransport(fetcher).request('/api/progress')
+      const rejected = expect(request).rejects.toBeInstanceOf(NetworkError)
+      await vi.advanceTimersByTimeAsync(15_000)
+      await rejected
+      expect(response.json).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('clears the deadline after a request completes normally', async () => {
+    vi.useFakeTimers()
+    try {
+      let requestSignal: AbortSignal | undefined
+      const fetcher = vi.fn<typeof fetch>().mockImplementation((_input, init) => {
+        requestSignal = init?.signal ?? undefined
+        return Promise.resolve(new Response(JSON.stringify({ ok: true })))
+      })
+
+      await expect(createApiTransport(fetcher).request('/api/progress')).resolves.toEqual({ ok: true })
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(requestSignal?.aborted).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('merges caller cancellation and removes its abort listener', async () => {
+    vi.useFakeTimers()
+    try {
+      const caller = new AbortController()
+      const addListener = vi.spyOn(caller.signal, 'addEventListener')
+      const removeListener = vi.spyOn(caller.signal, 'removeEventListener')
+      let requestSignal: AbortSignal | undefined
+      const fetcher = vi.fn<typeof fetch>().mockImplementation((_input, init) => {
+        requestSignal = init?.signal ?? undefined
+        return new Promise<Response>(() => undefined)
+      })
+
+      const request = createApiTransport(fetcher).request('/api/progress', { signal: caller.signal })
+      const rejected = expect(request).rejects.toMatchObject({ name: 'AbortError' })
+      caller.abort()
+
+      await rejected
+      expect(requestSignal).toBeDefined()
+      expect(requestSignal).not.toBe(caller.signal)
+      expect(requestSignal?.aborted).toBe(true)
+      expect(addListener).toHaveBeenCalledTimes(1)
+      expect(removeListener).toHaveBeenCalledWith('abort', expect.any(Function))
+      expect(removeListener).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('rejects cross-origin absolute paths and turns malformed errors into stable ApiError', async () => {

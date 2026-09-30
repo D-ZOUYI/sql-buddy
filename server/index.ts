@@ -123,6 +123,24 @@ export interface ServerLifecycle {
   shutdown(): void
 }
 
+const safeListenErrorCode = (error: unknown): string => {
+  const code = typeof error === 'object' && error !== null && 'code' in error
+    ? (error as { code?: unknown }).code
+    : undefined
+  return typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/u.test(code)
+    ? code
+    : 'UNKNOWN_LISTEN_ERROR'
+}
+
+const reportListenError = (error: unknown): void => {
+  process.exitCode = 1
+  try {
+    console.error(`SQL Buddy API failed to listen: ${safeListenErrorCode(error)}`)
+  } catch {
+    // Reporting must not prevent lifecycle cleanup.
+  }
+}
+
 export const createServerLifecycle = (dependencies: ServerLifecycleDependencies): ServerLifecycle => {
   type State = 'idle' | 'starting' | 'running' | 'closing' | 'closed'
   let state: State = 'idle'
@@ -175,12 +193,16 @@ export const createServerLifecycle = (dependencies: ServerLifecycleDependencies)
     if (shutdownRequested) closeServer()
   }
 
-  const handleListenError = (_error?: unknown): void => {
+  const handleListenError = (error?: unknown): void => {
     if (state === 'starting' || state === 'idle') {
+      reportListenError(error)
       finishClosed()
       return
     }
-    if (state === 'running') closeServer()
+    if (state === 'running') {
+      reportListenError(error)
+      closeServer()
+    }
   }
 
   const handleServerClose = (): void => finishClosed()

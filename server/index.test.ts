@@ -1,6 +1,9 @@
+import { createServer } from 'node:http'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { createConnection } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createApiServer, createServerLifecycle } from './index'
@@ -269,6 +272,104 @@ describe('createApiServer', () => {
 })
 
 describe('server lifecycle', () => {
+  it('reports a startup failure once with a safe code and closes resources once', () => {
+    const previousExitCode = process.exitCode
+    const previousConsoleError = console.error
+    const messages: string[] = []
+    let databaseCloseCount = 0
+    const listeners = new Map<string, (...args: unknown[]) => void>()
+    const removedSignals: string[] = []
+    const server = {
+      listening: false,
+      once(event: string, listener: (...args: unknown[]) => void) {
+        listeners.set(event, listener)
+        return server
+      },
+      close() {
+        throw new Error('startup failure must not close an unbound server')
+      },
+    }
+
+    process.exitCode = undefined
+    console.error = (...args: unknown[]) => { messages.push(args.map(String).join(' ')) }
+    try {
+      const lifecycle = createServerLifecycle({
+        server,
+        closeDatabase: () => { databaseCloseCount += 1 },
+        addSignalHandler: () => undefined,
+        removeSignalHandler: (signal) => { removedSignals.push(signal) },
+      })
+      lifecycle.beginStart()
+      listeners.get('error')?.({ code: 'EADDRINUSE', message: 'super-secret' })
+      listeners.get('error')?.({ code: 'EACCES', message: 'second-secret' })
+
+      expect(process.exitCode).toBe(1)
+      expect(messages).toEqual(['SQL Buddy API failed to listen: EADDRINUSE'])
+      expect(messages.join(' ')).not.toContain('secret')
+      expect(databaseCloseCount).toBe(1)
+      expect(removedSignals).toEqual(['SIGINT', 'SIGTERM'])
+    } finally {
+      process.exitCode = previousExitCode
+      console.error = previousConsoleError
+    }
+  })
+
+  it('reports an asynchronous listen failure and exits nonzero on a port collision', async () => {
+    const blocker = createServer()
+    const root = await mkdtemp(join(tmpdir(), 'sql-buddy-startup-'))
+    let child: ChildProcess | undefined
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        blocker.once('error', reject)
+        blocker.listen(0, '127.0.0.1', () => resolve())
+      })
+      const address = blocker.address() as AddressInfo
+      child = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          NODE_ENV: 'test',
+          SQL_BUDDY_HOST: '127.0.0.1',
+          SQL_BUDDY_PORT: String(address.port),
+          SQL_BUDDY_DB_PATH: join(root, 'sql-buddy.sqlite'),
+          SQL_BUDDY_ALLOWED_ORIGIN: 'http://127.0.0.1:5173',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+
+      const result = await new Promise<{ code: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string }>((resolve, reject) => {
+        let stdout = ''
+        let stderr = ''
+        const timer = setTimeout(() => {
+          child?.kill('SIGKILL')
+          reject(new Error('startup failure child timed out'))
+        }, 5_000)
+        child?.stdout?.on('data', (chunk: Buffer | string) => { stdout += chunk.toString() })
+        child?.stderr?.on('data', (chunk: Buffer | string) => { stderr += chunk.toString() })
+        child?.once('error', (error) => {
+          clearTimeout(timer)
+          reject(error)
+        })
+        child?.once('close', (code, signal) => {
+          clearTimeout(timer)
+          resolve({ code, signal, stdout, stderr })
+        })
+      })
+
+      expect(result.code).not.toBe(0)
+      expect(result.signal).toBeNull()
+      expect(result.stderr).toContain('EADDRINUSE')
+      expect(result.stderr).not.toContain('super-secret')
+    } finally {
+      if (child !== undefined && child.exitCode === null) child.kill('SIGKILL')
+      await new Promise<void>((resolve, reject) => {
+        blocker.close((error) => error ? reject(error) : resolve())
+      })
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('does not close SQLite until a pending listen is closed', () => {
     let listening = false
     let databaseCloseCount = 0

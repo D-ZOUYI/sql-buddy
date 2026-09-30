@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseJson } from './json'
+import { jsonResponse, noContentResponse, parseJson } from './json'
 
 const jsonRequest = (body: string, contentLength?: string): Request => {
   const headers = new Headers({ 'content-type': 'application/json' })
@@ -55,5 +55,23 @@ describe('bounded JSON parsing', () => {
 
   it('accepts a safe in-range Content-Length', async () => {
     await expect(parseJson(jsonRequest('{}', '2'))).resolves.toEqual({})
+  })
+})
+
+describe('private API response caching', () => {
+  it.each([200, 403])('forbids caching JSON responses with status %s even if a caller requests public caching', (status) => {
+    const response = jsonResponse({ ok: status === 200 }, status, {
+      'cache-control': 'public, max-age=3600',
+      'set-cookie': 'example=value',
+    })
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(response.headers.get('set-cookie')).toBe('example=value')
+  })
+
+  it('also forbids caching logout responses without adding a JSON content type', () => {
+    const response = noContentResponse({ 'set-cookie': 'example=; Max-Age=0' })
+    expect(response.status).toBe(204)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(response.headers.get('content-type')).toBeNull()
   })
 })

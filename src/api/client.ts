@@ -1,4 +1,4 @@
-export type AuthInvalidationCode = 'unauthorized' | 'account_not_approved' | 'admin_forbidden'
+export type AuthInvalidationCode = 'unauthorized' | 'account_not_approved' | 'admin_forbidden' | 'account_changed'
 
 export class NetworkError extends Error {
   readonly code = 'network_error'
@@ -96,6 +96,7 @@ const invalidResponse = (status: number): ApiError => (
 
 const invalidationFor = (path: string, status: number, error: ApiError): AuthInvalidationCode | null => {
   if (status === 403 && error.code === 'admin_forbidden') return 'admin_forbidden'
+  if (status === 403 && error.code === 'account_changed') return 'account_changed'
   if (error.code === 'account_not_approved') return 'account_not_approved'
   if (error.code === 'unauthenticated' || error.code === 'unauthorized') return 'unauthorized'
   // Some auth-session implementations use an empty 401 instead of an error
@@ -112,6 +113,68 @@ const isFetchConnectivityError = (error: unknown): boolean => {
   return typeof DOMException !== 'undefined'
     && error instanceof DOMException
     && error.name === 'NetworkError'
+}
+
+const REQUEST_TIMEOUT_MS = 15_000
+
+const createAbortError = (): Error => {
+  if (typeof DOMException !== 'undefined') return new DOMException('请求已取消', 'AbortError')
+  const error = new Error('请求已取消')
+  error.name = 'AbortError'
+  return error
+}
+
+const withRequestDeadline = async <T>(
+  operation: (signal: AbortSignal) => Promise<T>,
+  callerSignal?: AbortSignal | null,
+): Promise<T> => {
+  const controller = new AbortController()
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  let timedOut = false
+  let callerAborted = false
+  let callerAbortReason: unknown
+  let rejectCallerAbort: ((reason?: unknown) => void) | undefined
+  let removeCallerAbortListener: (() => void) | undefined
+
+  const callerAbortPromise = callerSignal == null
+    ? undefined
+    : new Promise<never>((_, reject) => { rejectCallerAbort = reject })
+  const handleCallerAbort = (): void => {
+    callerAborted = true
+    callerAbortReason = callerSignal?.reason ?? createAbortError()
+    controller.abort(callerAbortReason)
+    rejectCallerAbort?.(callerAbortReason)
+  }
+
+  try {
+    if (callerSignal != null) {
+      if (callerSignal.aborted) {
+        handleCallerAbort()
+      } else {
+        callerSignal.addEventListener('abort', handleCallerAbort)
+        removeCallerAbortListener = () => callerSignal.removeEventListener('abort', handleCallerAbort)
+      }
+    }
+
+    const deadlinePromise = new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => {
+        timedOut = true
+        controller.abort()
+        reject(new NetworkError())
+      }, REQUEST_TIMEOUT_MS)
+    })
+    const operationPromise = operation(controller.signal)
+    const pending: Array<Promise<T> | Promise<never>> = [operationPromise, deadlinePromise]
+    if (callerAbortPromise !== undefined) pending.push(callerAbortPromise)
+    return await Promise.race(pending)
+  } catch (caught) {
+    if (timedOut) throw new NetworkError()
+    if (callerAborted) throw callerAbortReason
+    throw caught
+  } finally {
+    if (timeout !== undefined) clearTimeout(timeout)
+    removeCallerAbortListener?.()
+  }
 }
 
 export const createApiTransport = (fetcher?: Fetcher): ApiTransport => {
@@ -132,15 +195,22 @@ export const createApiTransport = (fetcher?: Fetcher): ApiTransport => {
   return {
     async request<T>(path: string, init: RequestInit = {}) {
       if (!isSafeApiPath(path)) throw invalidPath(path)
-      let response: Response
-      try {
-        response = await requestFetch(path, { ...init, credentials: 'same-origin' })
-      } catch (caught) {
-        if (caught instanceof NetworkError) throw caught
-        if (isFetchConnectivityError(caught)) throw new NetworkError()
-        throw caught
-      }
-      const body = await parseBody(response)
+      const { response, body } = await withRequestDeadline<{ response: Response; body: unknown }>(async (signal) => {
+        let response: Response
+        try {
+          response = await requestFetch(path, {
+            ...init,
+            credentials: 'same-origin',
+            cache: 'no-store',
+            signal,
+          })
+        } catch (caught) {
+          if (caught instanceof NetworkError) throw caught
+          if (isFetchConnectivityError(caught)) throw new NetworkError()
+          throw caught
+        }
+        return { response, body: await parseBody(response) }
+      }, init.signal)
       if (!response.ok) {
         const error = body === undefined || body === null
           ? ApiError.fromResponse(response.status, undefined)
