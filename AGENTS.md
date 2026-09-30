@@ -2,37 +2,45 @@
 
 ## Project Structure & Module Organization
 
-This repository is a React 19 + TypeScript + Vite SQL learning app.
+This repository is a React 19 + TypeScript + Vite SQL learning app with a Node.js + SQLite account backend.
 
-- `src/app/`, `src/layout/`, and `src/pages/` contain routing, shell layout, and page-level features.
-- `src/course/` holds the SQL course and chapter data; `src/composer/`, `src/exercise/`, and `src/validation/` implement token assembly, exercise UI, and answer checking.
-- `src/progress/` owns local persistence, growth rewards, streaks, calendar state, and migrations.
-- `src/ui/` contains reusable visual components; shared CSS lives in `src/styles/`.
+- `src/app/`, `src/layout/`, and `src/pages/` contain routing, layout, and pages.
+- `src/course/` holds course data; `src/composer/`, `src/exercise/`, and `src/validation/` handle SQL assembly and checking.
+- `src/auth/` and `src/admin/` contain account access and review UI; `src/api/` provides shared transport.
+- `src/progress/` owns rewards, streaks, migrations, and per-account cloud synchronization in `remote/`.
+- `server/` separates HTTP, authentication, review, SQLite repositories, and scripts.
+- `src/ui/` contains reusable components; CSS lives in `src/styles/`.
 - Unit tests live beside implementation files as `*.test.ts` or `*.test.tsx`; browser flows are in `e2e/`.
-- Static assets belong in `public/` (for example, `public/images/growth/`). Product notes and plans live in `docs/`.
+- `public/` contains assets, including `public/images/growth/`; `docs/` contains plans.
 
 ## Build, Test, and Development Commands
 
-Run these from the repository root:
+Run from the repository root:
 
 ```powershell
-npm run dev       # Start the Vite development server
-npm test          # Run the Vitest unit/component suite
+npm run dev       # Start Vite and the Node API
+npm run admin:create # Interactively create an approved administrator
+npm test          # Run client and server Vitest suites
 npm run coverage  # Run Vitest with V8 coverage reporting
-npm run build     # Type-check and create the production bundle
-npm run e2e       # Run Playwright browser tests
+npm run build     # Type-check and bundle client/server
+npm start         # Run the built Node service
+npm run e2e       # Prepare an isolated database and run desktop/mobile Playwright
 ```
 
-Use Node.js 22.22.2 or newer as specified by `package.json`. Run `npm install` after dependency changes.
+Use the Node.js versions specified by `package.json`. Run `npm install` after dependency changes.
 
 ## Coding Style & Naming Conventions
 
-Use two-space indentation, TypeScript strict mode, and React function components. Name components and files in `PascalCase` (`GrowthStatus.tsx`), utilities in `camelCase` (`hash-route.ts`), and tests with the implementation name plus `.test`. Prefer explicit types, readonly props, semantic HTML, and existing CSS custom properties. Keep reward rules and persistence in `src/progress/`; UI components should consume actions and receipts rather than duplicate business logic. Use `apply_patch` for focused edits and avoid committing generated output such as `dist/`, `coverage/`, or `test-results/`.
+Use two-space indentation, strict TypeScript, function components, readonly props, semantic HTML, and existing CSS variables. Components use `PascalCase` (`GrowthStatus.tsx`); utilities follow existing descriptive names (`hash-route.ts`). Keep reward rules in `src/progress/`, not UI components. Use `apply_patch`. Do not commit generated builds, coverage, or test results.
 
 ## Testing Guidelines
 
-Add or update a focused Vitest test beside every behavior change. Use Testing Library roles and accessible names instead of implementation-only selectors. Add Playwright coverage for responsive or multi-page behavior, including both desktop and 390px mobile layouts when relevant. Before opening a PR, run `npm test`, `npm run build`, and the relevant `npm run e2e` project.
+Add colocated Vitest coverage for every behavior change. Prefer Testing Library roles and accessible names. Cover responsive flows with desktop and 390px mobile Playwright projects. Before a PR, run `npm test`, `npm run build`, and relevant E2E tests; no fixed coverage threshold is configured.
 
 ## Commit & Pull Request Guidelines
 
-Follow the existing Conventional Commit style: `feat:`, `fix:`, `test:`, or `docs:` followed by a concise imperative summary (for example, `feat: add streak protection shop`). Keep commits small and single-purpose. Pull requests should describe the user-visible change, list verification commands, link any relevant plan or issue, and include screenshots for visual changes. Preserve unrelated working-tree changes and call out any known limitations.
+Use Conventional Commits such as `feat: add streak protection shop`, with focused commits. PRs should describe changes, verification, relevant plans/issues, limitations, and screenshots for UI work. Preserve unrelated working-tree changes.
+
+## Security & Configuration
+
+Read `README.md` for environment variables and SQLite backup procedures; `.env` is not automatically loaded. Never commit credentials, database files, or session state. Keep learning mutations behind approved-account checks, preserve revision-conflict protection, and keep offline caches read-only. E2E cleanup must target only the dedicated database under `test-results/`.
