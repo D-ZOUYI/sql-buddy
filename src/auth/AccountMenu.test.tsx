@@ -66,6 +66,18 @@ describe('AccountMenu', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
   })
 
+  it('closes the mobile panel when keyboard focus tabs beyond its last action', async () => {
+    const user = userEvent.setup()
+    render(<AuthProvider client={clientFor(admin)}><AccountMenu variant="mobile" /></AuthProvider>)
+
+    const toggle = await screen.findByRole('button', { name: '打开账号菜单' })
+    await user.click(toggle)
+    await user.tab()
+    expect(screen.getByRole('button', { name: '退出登录' })).toHaveFocus()
+    await user.tab()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('prevents duplicate logout requests and exposes the pending state accessibly', async () => {
     let resolveLogout!: () => void
     const logout = vi.fn(() => new Promise<void>((resolve) => { resolveLogout = resolve }))
@@ -104,5 +116,28 @@ describe('AccountMenu', () => {
     await user.click(await screen.findByRole('button', { name: '打开账号菜单' }))
     const button = screen.getByRole('button', { name: '退出登录' })
     expect(button).toHaveTextContent(/^退出$/)
+  })
+
+  it('keeps a mobile popup logout action clickable inside the account boundary', async () => {
+    const logout = vi.fn().mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    render(<AuthProvider client={clientFor(admin, logout)}><AccountMenu variant="mobile" /></AuthProvider>)
+
+    await user.click(await screen.findByRole('button', { name: '打开账号菜单' }))
+    await user.click(screen.getByRole('button', { name: '退出登录' }))
+    await waitFor(() => expect(logout).toHaveBeenCalledTimes(1))
+  })
+
+  it('keeps a mobile popup admin link clickable inside the account boundary', async () => {
+    const user = userEvent.setup()
+    window.history.replaceState(null, '', '/#/learn')
+    try {
+      render(<AuthProvider client={clientFor(admin)}><AccountMenu variant="mobile" /></AuthProvider>)
+      await user.click(await screen.findByRole('button', { name: '打开账号菜单' }))
+      await user.click(screen.getByRole('link', { name: '审核后台' }))
+      expect(window.location.hash).toBe('#/admin')
+    } finally {
+      window.history.replaceState(null, '', '/#/learn')
+    }
   })
 })

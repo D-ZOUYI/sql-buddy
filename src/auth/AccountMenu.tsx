@@ -77,7 +77,18 @@ export const AccountMenu = ({ variant }: AccountMenuProps) => {
     if (returnFocus) toggleRef.current?.focus()
   }
 
-  return <section className={`account-menu account-menu--${variant}`} data-testid="account-menu" data-variant={variant} aria-label="账号菜单">
+  return <section
+    ref={rootRef}
+    className={`account-menu account-menu--${variant}`}
+    data-testid="account-menu"
+    data-variant={variant}
+    aria-label="账号菜单"
+    onBlur={(event) => {
+      if (variant !== 'mobile' || !panelOpen) return
+      const nextFocus = event.relatedTarget
+      if (!(nextFocus instanceof Node) || !event.currentTarget.contains(nextFocus)) setPanelOpen(false)
+    }}
+  >
     {variant === 'mobile' ? <>
       <button
         ref={toggleRef}
