@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { ApiError, getApiTransport, type ApiTransport } from '../api/client'
+import { ApiError, getApiTransport, NetworkError, type ApiTransport } from '../api/client'
 import { useAuth } from '../auth/AuthProvider'
 import { ReviewDialog, type ReviewAction } from './ReviewDialog'
 import { createAdminApi, type AdminApi } from './api'
@@ -29,6 +29,8 @@ interface OpenReview {
   readonly action: ReviewAction
   readonly user: AdminUser
 }
+
+type ConnectivitySource = 'list' | 'detail' | 'action'
 
 const filterOptions: ReadonlyArray<{ readonly value: FilterValue; readonly label: string }> = [
   { value: 'pending', label: '待审核' },
@@ -158,6 +160,9 @@ export const AdminPage = ({ api, adminApi, transport }: AdminPageProps) => {
   const client = apiRef.current
   const authorized = authState.kind === 'authenticated' && authState.user.role === 'admin' && authState.user.status === 'approved'
   const offline = authState.kind === 'authenticated' && authState.offline
+  const [localOffline, setLocalOffline] = useState(false)
+  const [recoveryKey, setRecoveryKey] = useState(0)
+  const readOnly = offline || localOffline
   const [filter, setFilter] = useState<FilterValue>('pending')
   const [reloadKey, setReloadKey] = useState(0)
   const [rows, setRows] = useState<readonly AdminUser[]>([])
@@ -176,11 +181,46 @@ export const AdminPage = ({ api, adminApi, transport }: AdminPageProps) => {
   const detailTriggerRef = useRef<HTMLElement | null>(null)
   const reviewTriggerRef = useRef<HTMLElement | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const connectivityFailuresRef = useRef(new Set<ConnectivitySource>())
+  const localOfflineRef = useRef(false)
+  const previousAuthOfflineRef = useRef(offline)
 
   useEffect(() => {
     mountedRef.current = true
     return () => { mountedRef.current = false }
   }, [])
+
+  const markConnectivityFailure = useCallback((source: ConnectivitySource) => {
+    connectivityFailuresRef.current.add(source)
+    localOfflineRef.current = true
+    setLocalOffline(true)
+    setAnnouncement('离线只读：网络连接失败，恢复连接后请重试。')
+  }, [])
+
+  const markConnectivitySuccess = useCallback((source: ConnectivitySource) => {
+    const hadConnectivityFailure = connectivityFailuresRef.current.size > 0
+    connectivityFailuresRef.current.delete(source)
+    if (source === 'list') connectivityFailuresRef.current.delete('action')
+    const nextOffline = connectivityFailuresRef.current.size > 0
+    localOfflineRef.current = nextOffline
+    setLocalOffline(nextOffline)
+    if (!nextOffline && hadConnectivityFailure) setAnnouncement('')
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const recover = () => {
+      if (localOfflineRef.current) setRecoveryKey((value) => value + 1)
+    }
+    window.addEventListener('online', recover)
+    return () => window.removeEventListener('online', recover)
+  }, [])
+
+  useEffect(() => {
+    const wasOffline = previousAuthOfflineRef.current
+    previousAuthOfflineRef.current = offline
+    if (wasOffline && !offline && localOfflineRef.current) setRecoveryKey((value) => value + 1)
+  }, [offline])
 
   useEffect(() => {
     if (!authorized) return undefined
@@ -191,12 +231,14 @@ export const AdminPage = ({ api, adminApi, transport }: AdminPageProps) => {
       if (!mountedRef.current || requestId !== listRequestRef.current) return
       setRows(nextRows)
       setListState({ kind: 'ready' })
+      markConnectivitySuccess('list')
     }).catch((error: unknown) => {
       if (!mountedRef.current || requestId !== listRequestRef.current) return
+      if (error instanceof NetworkError) markConnectivityFailure('list')
       setListState({ kind: 'error', message: errorMessage(error, '审核列表暂时无法加载') })
     })
     return undefined
-  }, [authorized, client, filter, offline, reloadKey])
+  }, [authorized, client, filter, markConnectivityFailure, markConnectivitySuccess, offline, recoveryKey, reloadKey])
 
   useEffect(() => {
     if (!authorized || detailId === null) return undefined
@@ -206,12 +248,14 @@ export const AdminPage = ({ api, adminApi, transport }: AdminPageProps) => {
     void client.detail(requestedId).then((detail) => {
       if (!mountedRef.current || requestId !== detailRequestRef.current || detailId !== requestedId || detail.user.id !== requestedId) return
       setDetailState({ kind: 'ready', detail })
+      markConnectivitySuccess('detail')
     }).catch((error: unknown) => {
       if (!mountedRef.current || requestId !== detailRequestRef.current || detailId !== requestedId) return
+      if (error instanceof NetworkError) markConnectivityFailure('detail')
       setDetailState({ kind: 'error', message: errorMessage(error, '详情暂时无法加载') })
     })
     return undefined
-  }, [authorized, client, detailId, detailReloadKey])
+  }, [authorized, client, detailId, detailReloadKey, markConnectivityFailure, markConnectivitySuccess, recoveryKey])
 
   const openDetail = useCallback((userId: string, trigger: HTMLElement) => {
     if (!authorized) return
@@ -226,7 +270,7 @@ export const AdminPage = ({ api, adminApi, transport }: AdminPageProps) => {
   }, [])
 
   const openReview = (action: ReviewAction, user: AdminUser, trigger: HTMLElement) => {
-    if (actionKeyRef.current !== null || offline) return
+    if (actionKeyRef.current !== null || readOnly) return
     reviewTriggerRef.current = trigger
     setActionError(null)
     setReview({ action, user })
@@ -247,7 +291,7 @@ export const AdminPage = ({ api, adminApi, transport }: AdminPageProps) => {
 
   const confirmReview = async (reason?: string) => {
     const current = review
-    if (current === null || offline) return
+    if (current === null || readOnly) return
     const key = `${current.action}:${current.user.id}`
     if (actionKeyRef.current !== null) return
     actionKeyRef.current = key
@@ -278,6 +322,7 @@ export const AdminPage = ({ api, adminApi, transport }: AdminPageProps) => {
         setReloadKey((value) => value + 1)
         if (detailId === current.user.id) setDetailReloadKey((value) => value + 1)
       } else {
+        if (error instanceof NetworkError) markConnectivityFailure('action')
         setActionError(errorMessage(error, '操作暂时无法完成'))
       }
     } finally {
@@ -308,12 +353,12 @@ export const AdminPage = ({ api, adminApi, transport }: AdminPageProps) => {
         aria-pressed={filter === option.value}
         data-tone={filter === option.value ? 'primary' : undefined}
         onClick={() => setFilter(option.value)}
-        disabled={actionPendingKey !== null || offline}
+        disabled={actionPendingKey !== null || readOnly}
       >{option.label}</button>)}
     </div>
 
     {announcement !== '' ? <p className="admin-page__announcement" role="status" aria-live="polite">{announcement}</p> : null}
-    {offline ? <p className="admin-page__offline" role="status" aria-live="polite" aria-label="离线只读">离线只读：当前仅可查看审核列表。</p> : null}
+    {readOnly ? <p className="admin-page__offline" role="status" aria-live="polite" aria-label="离线只读">离线只读：当前仅可查看审核列表。</p> : null}
     {listState.kind === 'loading' ? <p className="admin-page__loading" role="status" aria-live="polite">正在加载审核列表…</p> : null}
     {listState.kind === 'error' ? <section className="admin-page__error" role="alert">
       <p>审核列表暂时无法加载：{listState.message}</p>
@@ -338,7 +383,7 @@ export const AdminPage = ({ api, adminApi, transport }: AdminPageProps) => {
               className="pressable-button"
               data-tone={action === 'reject' || action === 'suspend' ? 'danger' : 'primary'}
               onClick={(event) => openReview(action, row, event.currentTarget)}
-              disabled={busy || offline}
+              disabled={busy || readOnly}
             >{actionButtonLabel(action, row.username)}</button>)}</div></td>
           </tr>
         })}</tbody>

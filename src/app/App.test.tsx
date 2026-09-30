@@ -7,9 +7,10 @@ import type { AccountUser } from '../auth/types'
 import type { ApiTransport } from '../api/client'
 import { PROGRESS_STORAGE_KEY } from '../progress/storage'
 import { createInitialProgress, recordSubmission } from '../progress/rules'
+import type { AdminApi } from '../admin/types'
 
 describe('App', () => {
-  const renderApp = (authClient = createApprovedAuthClient(), transport?: ApiTransport) => render(<App authClient={authClient} transport={transport} />)
+  const renderApp = (authClient = createApprovedAuthClient(), transport?: ApiTransport, adminApi?: AdminApi) => render(<App authClient={authClient} transport={transport} adminApi={adminApi} />)
 
   it('renders the SQL learning product identity', async () => {
     renderApp()
@@ -150,6 +151,32 @@ describe('App', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/admin'))
     expect(await screen.findByRole('heading', { name: '审核后台' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '返回学习路径' })).toHaveAttribute('href', '#/learn')
+  })
+
+  it('keeps an accessible logout entry on the admin route without mounting the learning shell', async () => {
+    const admin: AccountUser = { ...approvedTestUser, id: 'admin-1', username: '审核员', role: 'admin' }
+    const logout = vi.fn().mockResolvedValue(undefined)
+    const client = createApprovedAuthClient({
+      session: vi.fn().mockResolvedValue({ user: admin, expiresAt: testAuthExpiry }),
+      logout,
+    })
+    const adminApi: AdminApi = {
+      list: vi.fn().mockResolvedValue([]),
+      detail: vi.fn(),
+      approve: vi.fn(),
+      reject: vi.fn(),
+      suspend: vi.fn(),
+      restore: vi.fn(),
+    }
+    const user = userEvent.setup()
+    window.history.replaceState(null, '', '/#/admin')
+    renderApp(client, undefined, adminApi)
+    expect(await screen.findByRole('heading', { name: '审核后台' })).toBeInTheDocument()
+    expect(document.querySelector('.app-shell')).toBeNull()
+    expect(document.querySelector('.growth-status')).toBeNull()
+    await user.click(screen.getByRole('button', { name: '退出登录' }))
+    expect(logout).toHaveBeenCalledTimes(1)
+    expect(await screen.findByRole('heading', { name: '登录 SQL 搭子' })).toBeInTheDocument()
   })
 
   it('revalidates ApprovedApp after an admin-forbidden response and removes the learning gate', async () => {

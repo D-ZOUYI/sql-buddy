@@ -4,6 +4,7 @@ import { LearningRouter } from '../app/LearningRouter'
 import { navigateToRoute, readHashRoute, subscribeToHashRoute, type AppRoute } from '../app/hash-route'
 import { useAuth } from './AuthProvider'
 import { AuthPage } from './AuthPage'
+import { AccountMenu } from './AccountMenu'
 import { AdminPage } from '../admin/AdminPage'
 import type { AdminApi } from '../admin/types'
 import type { ApiTransport } from '../api/client'
@@ -72,7 +73,13 @@ export const ApprovedApp = ({ adminApi, transport }: ApprovedAppProps = {}) => {
   if (state.kind === 'loading') return <main className="auth-loading" aria-live="polite">正在恢复账号…</main>
   if (state.kind === 'unavailable') return <AuthPage />
   if (state.kind === 'signed-out' || state.user.status !== 'approved') return <AuthPage />
-  if (route?.kind === 'admin' && state.user.role === 'admin') return <AdminPage api={adminApi} transport={transport} />
+  if (route?.kind === 'admin' && state.user.role === 'admin') return <div className="admin-route-shell">
+    <header className="admin-route-shell__account" aria-label="账号入口">
+      <AccountMenu variant="mobile" />
+      <AccountMenu variant="desktop" />
+    </header>
+    <AdminPage api={adminApi} transport={transport} />
+  </div>
   if (route === null || route.kind === 'auth' || route.kind === 'admin') return <main className="auth-loading" aria-live="polite">正在打开账号页面…</main>
   return <ProgressProvider><LearningRouter statusMessage={statusMessage} /></ProgressProvider>
 }

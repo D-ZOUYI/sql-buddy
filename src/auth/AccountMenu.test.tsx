@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from './AuthProvider'
@@ -35,13 +35,35 @@ describe('AccountMenu', () => {
     expect(screen.getByRole('button', { name: '退出登录' })).toBeInTheDocument()
   })
 
-  it('uses the first Unicode code point and hides the admin link from learners', async () => {
+  it('uses a compact avatar button that expands learner account details without an admin link', async () => {
+    const user = userEvent.setup()
     render(<AuthProvider client={clientFor(learner)}><AccountMenu variant="mobile" /></AuthProvider>)
 
-    expect(await screen.findByRole('img', { name: '😀' })).toBeInTheDocument()
+    const toggle = await screen.findByRole('button', { name: '打开账号菜单' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(within(toggle).getByRole('img', { name: '😀' })).toBeInTheDocument()
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByText('😀学习员')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '审核后台' })).not.toBeInTheDocument()
     expect(screen.getByTestId('account-menu')).toHaveAttribute('data-variant', 'mobile')
+  })
+
+  it('closes the mobile panel with Escape or outside interaction and returns focus to its avatar button', async () => {
+    const user = userEvent.setup()
+    render(<AuthProvider client={clientFor(admin)}><AccountMenu variant="mobile" /></AuthProvider>)
+
+    const toggle = await screen.findByRole('button', { name: '打开账号菜单' })
+    await user.click(toggle)
+    expect(screen.getByRole('button', { name: '关闭账号菜单' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(toggle).toHaveFocus()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+    await user.click(toggle)
+    fireEvent.pointerDown(document.body)
+    expect(toggle).toHaveFocus()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('prevents duplicate logout requests and exposes the pending state accessibly', async () => {
@@ -77,8 +99,10 @@ describe('AccountMenu', () => {
   })
 
   it('uses a visible compact logout label on the mobile account entry', async () => {
+    const user = userEvent.setup()
     render(<AuthProvider client={clientFor(admin)}><AccountMenu variant="mobile" /></AuthProvider>)
-    const button = await screen.findByRole('button', { name: '退出登录' })
+    await user.click(await screen.findByRole('button', { name: '打开账号菜单' }))
+    const button = screen.getByRole('button', { name: '退出登录' })
     expect(button).toHaveTextContent(/^退出$/)
   })
 })
