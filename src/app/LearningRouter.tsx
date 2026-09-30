@@ -64,9 +64,9 @@ export interface LearningRouterProps {
 
 export const LearningRouter = ({ statusMessage = null }: LearningRouterProps = {}) => {
   const [route, setRoute] = useState<AppRoute>(() => normalizeRoute(readHashRoute()))
-  const { actions } = useProgress()
+  const { actions, readOnly } = useProgress()
   useEffect(() => subscribeToHashRoute((next) => setRoute(normalizeRoute(next))), [])
-  useEffect(() => { void actions.setLastRoute(formatRoute(route)) }, [actions, route])
+  useEffect(() => { if (!readOnly) void actions.setLastRoute(formatRoute(route)).catch(() => undefined) }, [actions, readOnly, route])
   useEffect(() => { if (formatRoute(normalizeRoute(readHashRoute())) !== window.location.hash) navigateToRoute(route, true) }, [route])
   return <AppShell routeKind={route.kind}>
     {statusMessage !== null ? <p role="status" aria-live="polite" className="app-route-status">{statusMessage}</p> : null}

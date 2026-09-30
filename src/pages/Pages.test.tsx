@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { App } from '../app/App'
 import { createApprovedAuthClient } from '../app/test-auth'
+import { createTestProgressApi, readTestProgressSeed } from '../app/test-progress'
 import { recordSubmission, createInitialProgress, completeChallenge } from '../progress/rules'
 import { PROGRESS_STORAGE_KEY } from '../progress/storage'
 import type { ProgressState } from '../progress/types'
@@ -11,7 +12,7 @@ import { ActivityCalendar } from '../ui/ActivityCalendar'
 const seed = (state = createInitialProgress()) => window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(state))
 const at = (hash: string) => { window.history.replaceState(null, '', `/${hash}`) }
 const renderApp = async () => {
-  const result = render(<App authClient={createApprovedAuthClient()} />)
+  const result = render(<App authClient={createApprovedAuthClient()} progressApi={createTestProgressApi(readTestProgressSeed())} />)
   await screen.findByRole('navigation', { name: '桌面主导航' })
   return result
 }
@@ -114,13 +115,13 @@ describe('application pages', () => {
     expect(screen.getByTestId('stats-first-try')).toHaveTextContent('1')
     expect(screen.getByText('筛选与排序 · 2/3')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '重置本地进度' }))
-    expect(screen.getByRole('dialog', { name: '确认重置本地进度' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '重置学习进度' }))
+    expect(screen.getByRole('dialog', { name: '确认重置学习进度' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '取消' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByTestId('stats-xp')).toHaveTextContent('25')
 
-    await user.click(screen.getByRole('button', { name: '重置本地进度' }))
+    await user.click(screen.getByRole('button', { name: '重置学习进度' }))
     await user.click(screen.getByRole('button', { name: '确认重置' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByTestId('stats-xp')).toHaveTextContent('0')

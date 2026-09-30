@@ -104,8 +104,8 @@ describe('growth statistics page', () => {
     const user = userEvent.setup()
     renderStats(fiveDayState())
 
-    await user.click(screen.getByRole('button', { name: '重置本地进度' }))
-    const dialog = screen.getByRole('dialog', { name: '确认重置本地进度' })
+    await user.click(screen.getByRole('button', { name: '重置学习进度' }))
+    const dialog = screen.getByRole('dialog', { name: '确认重置学习进度' })
     expect(dialog).toHaveTextContent('题目进度、XP、宝石、连续天数、连续保护和学习日历')
     await user.click(within(dialog).getByRole('button', { name: '确认重置' }))
 

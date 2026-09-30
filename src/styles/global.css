@@ -342,6 +342,17 @@ code { overflow-wrap: anywhere; }
   :is(.app-shell__desktop-nav, .app-shell__mobile-nav) a:not([aria-current="page"]):hover { color: var(--brand-dark); background: var(--brand-soft); }
 }
 
+.offline-readonly-banner { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); max-width: 78rem; margin: var(--space-2) auto 0; padding: var(--space-3); border: 2px solid var(--warning-edge); border-radius: var(--radius-md); background: var(--warning-soft); color: var(--ink); }
+.offline-readonly-banner p { margin: .35rem 0 0; }
+.offline-readonly-banner .pressable-button { flex: 0 0 auto; }
+.progress-sync-notice { max-width: 78rem; margin: var(--space-2) auto; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--brand-soft); color: var(--brand-dark); }
+.progress-connection-error { flex-direction: column; text-align: center; gap: var(--space-3); }
+.import-progress-dialog { width: min(100%, 36rem); max-height: calc(100dvh - 2rem); overflow-y: auto; }
+.import-progress-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); margin: var(--space-3) 0; }
+.import-progress-summary > div { padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+.import-progress-summary dt { color: var(--muted); }
+.import-progress-summary dd { margin: .3rem 0 0; font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
 /* responsive */
 @media (max-width: 900px) {
   .app-shell { grid-template-columns: 11.5rem minmax(0, 1fr); }
@@ -350,6 +361,10 @@ code { overflow-wrap: anywhere; }
   .growth-status--compact .growth-status__metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 680px) {
+  .offline-readonly-banner { margin-inline: var(--space-2); flex-direction: column; align-items: stretch; }
+  .import-progress-dialog { padding: var(--space-3); }
+  .import-progress-dialog .reset-dialog__actions { flex-direction: column; }
+  .import-progress-dialog .reset-dialog__actions button { width: 100%; }
   .app-shell { display: block; padding: var(--space-2); }
   .app-shell__rail { position: static; }
   .app-shell__desktop-nav { display: none; }

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useProgress } from '../progress/ProgressProvider'
+import { progressErrorMessage } from '../progress/error-message'
 import type { PurchaseReason } from '../progress/growth/types'
 import { GrowthBuddy } from './GrowthBuddy'
 import { PressableButton } from './PressableButton'
@@ -19,24 +20,25 @@ const purchaseActionId = (): string => {
 }
 
 export const FreezeShop = () => {
-  const { state, actions } = useProgress()
+  const { state, actions, readOnly } = useProgress()
   const [purchasing, setPurchasing] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [purchaseCelebration, setPurchaseCelebration] = useState(0)
   const full = state.freezes >= 2
   const shortfall = Math.max(0, 50 - state.gems)
-  const disabled = purchasing || full || shortfall > 0
+  const disabled = readOnly || purchasing || full || shortfall > 0
   const buttonLabel = full ? '连续保护库存已满' : shortfall > 0 ? '宝石不足，无法兑换' : '兑换 1 个连续保护'
 
   const purchase = async () => {
+    if (disabled) return
     setPurchasing(true)
     setMessage(null)
     try {
       const result = await actions.purchaseFreeze(purchaseActionId())
       setMessage(messages[result.reason])
       if (result.reason === 'purchased') setPurchaseCelebration((count) => count + 1)
-    } catch {
-      setMessage('兑换暂未完成，请检查设备日期后重试。')
+    } catch (error) {
+      setMessage(progressErrorMessage(error))
     } finally {
       setPurchasing(false)
     }

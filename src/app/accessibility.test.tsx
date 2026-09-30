@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { App } from './App'
 import { createApprovedAuthClient } from './test-auth'
+import { createTestProgressApi } from './test-progress'
 import { DatabaseBuddy } from '../ui/DatabaseBuddy'
 import { ClauseBoard } from '../exercise/ClauseBoard'
 import { addToken, emptyAnswer } from '../composer/composer'
@@ -12,17 +13,17 @@ import { course } from '../course'
 const globalCss = readFileSync('src/styles/global.css', 'utf8')
 
 describe('accessible learning shell', () => {
-  const renderApp = () => render(<App authClient={createApprovedAuthClient()} />)
+  const renderApp = () => render(<App authClient={createApprovedAuthClient()} progressApi={createTestProgressApi()} />)
 
   it('moves focus into the reset confirmation dialog and returns it after cancel', async () => {
     const user = userEvent.setup()
     window.history.replaceState(null, '', '/#/stats')
     renderApp()
 
-    const reset = await screen.findByRole('button', { name: '重置本地进度' })
+    const reset = await screen.findByRole('button', { name: '重置学习进度' })
     await user.click(reset)
 
-    const dialog = screen.getByRole('dialog', { name: '确认重置本地进度' })
+    const dialog = screen.getByRole('dialog', { name: '确认重置学习进度' })
     expect(dialog).toContainElement(document.activeElement as HTMLElement)
 
     await user.click(screen.getByRole('button', { name: '取消' }))
@@ -34,7 +35,7 @@ describe('accessible learning shell', () => {
     window.history.replaceState(null, '', '/#/stats')
     renderApp()
 
-    const reset = await screen.findByRole('button', { name: '重置本地进度' })
+    const reset = await screen.findByRole('button', { name: '重置学习进度' })
     await user.click(reset)
     fireEvent.keyDown(window, { key: 'Escape' })
 

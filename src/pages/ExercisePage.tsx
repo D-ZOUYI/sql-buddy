@@ -5,6 +5,7 @@ import { addToken, emptyAnswer, fillSemanticSlot, movePlacement, removePlacement
 import { validateAnswer, type ValidationResult } from '../validation/validate-answer'
 import { formatRoute } from '../app/hash-route'
 import { useProgress } from '../progress/ProgressProvider'
+import { progressErrorMessage } from '../progress/error-message'
 import { ClauseBoard, type SlotSelection } from '../exercise/ClauseBoard'
 import { FeedbackPanel } from '../exercise/FeedbackPanel'
 import { TokenBank } from '../exercise/TokenBank'
@@ -26,7 +27,7 @@ export interface ExercisePageProps {
 }
 
 export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson', challengeSeed = 0 }: ExercisePageProps) => {
-  const { state, actions, persistent, persistencePending, clockWarning } = useProgress()
+  const { state, actions, persistent, persistencePending, clockWarning, readOnly } = useProgress()
   const [answer, setAnswer] = useState(emptyAnswer)
   const [phase, setPhase] = useState<ExercisePhase>('building')
   const [feedback, setFeedback] = useState<ValidationResult | null>(null)
@@ -34,6 +35,7 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
   const [selectedSlot, setSelectedSlot] = useState<SlotSelection | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [receipt, setReceipt] = useState<RewardReceipt | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const diagnosticQuestionId = question?.id ?? questionId ?? '未知'
   const configurationErrors = useMemo(() => {
     if (!question) return ['Missing question']
@@ -49,9 +51,10 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
   // State initialization deliberately makes the order stable across feedback and slot-selection rerenders.
   const [challengeTokens] = useState(() => challenge ? shuffleWithSeed(question.tokens, challengeSeed) : null)
   const visibleTokens = challengeTokens ?? question.tokens
-  const frozen = phase === 'correct' || submitting
+  const frozen = phase === 'correct' || submitting || readOnly
   const add = (token: SqlTokenDefinition) => {
     if (frozen) return
+    setSaveError(null)
     if (selectedSlot) {
       const filled = fillSemanticSlot(answer, selectedSlot.placementId, selectedSlot.slotId, token)
       if (filled.accepted) setAnswer(filled.answer)
@@ -61,6 +64,7 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
   }
   const submit = async () => {
     if (frozen) return
+    setSaveError(null)
     const result = validateAnswer(answer, question)
     setFeedback(result)
     if (challenge && !result.correct) {
@@ -79,16 +83,23 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
       }
       setReceipt(action.receipt)
       setPhase(result.correct ? 'correct' : 'incorrect')
+    } catch (error) {
+      setReceipt(null)
+      setPhase('building')
+      setSaveError(progressErrorMessage(error))
     } finally {
       setSubmitting(false)
     }
   }
   const revealHint = async () => {
     if (frozen || hintCount >= question.hints.length) return
+    setSaveError(null)
     setSubmitting(true)
     try {
       const result = await actions.hint(question.id)
       if (result.accepted) setHintCount((current) => current + 1)
+    } catch (error) {
+      setSaveError(progressErrorMessage(error))
     } finally {
       setSubmitting(false)
     }
@@ -111,6 +122,7 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
     <TokenBank tokens={visibleTokens} mode={mode} disabled={frozen} acceptedKinds={selectedSlot?.accepts ?? null} onAdd={add} /></div></div>
     <section className="exercise-actions">{!challenge && <><button type="button" disabled={frozen || hintCount >= question.hints.length} onClick={() => { void revealHint() }}><AppIcon name="hint" />提示</button>{hintCount > 0 && <ol>{question.hints.slice(0, hintCount).map((hint, index) => <li key={index}>{hint}</li>)}</ol>}</>}<button className="exercise-actions__check" type="button" disabled={frozen} onClick={() => { void submit() }}><AppIcon name="check" />{submitting ? '正在保存…' : '检查答案'}</button></section>
     <FeedbackPanel result={feedback} />
+    {saveError !== null && <p role="alert">{saveError}</p>}
     {clockWarning && <p role="alert">系统日期早于最近学习记录，请校准日期后重试。</p>}
     {submitting && feedback?.correct && <section role="status" aria-live="polite"><p>答案正确，正在保存奖励…</p></section>}
     {phase === 'correct' && (challenge

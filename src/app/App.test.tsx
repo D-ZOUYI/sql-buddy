@@ -8,9 +8,33 @@ import type { ApiTransport } from '../api/client'
 import { PROGRESS_STORAGE_KEY } from '../progress/storage'
 import { createInitialProgress, recordSubmission } from '../progress/rules'
 import type { AdminApi } from '../admin/types'
+import { createTestProgressApi, readTestProgressSeed } from './test-progress'
+import { cloudProgressCacheKey } from '../progress/remote/cache'
 
 describe('App', () => {
-  const renderApp = (authClient = createApprovedAuthClient(), transport?: ApiTransport, adminApi?: AdminApi) => render(<App authClient={authClient} transport={transport} adminApi={adminApi} />)
+  const renderApp = (authClient = createApprovedAuthClient(), transport?: ApiTransport, adminApi?: AdminApi) => render(<App authClient={authClient} transport={transport} adminApi={adminApi} progressApi={createTestProgressApi(readTestProgressSeed())} />)
+
+  it('loads the explicitly injected cloud snapshot rather than generic local progress', async () => {
+    const state = recordSubmission(createInitialProgress(), { questionId: 'filter-1', correct: true, localDate: '2026-09-01' })
+    window.history.replaceState(null, '', '/#/stats')
+    render(<App authClient={createApprovedAuthClient()} progressApi={createTestProgressApi(state)} />)
+    expect(await screen.findByTestId('stats-xp')).toHaveTextContent('15')
+    expect(window.localStorage.getItem(PROGRESS_STORAGE_KEY)).toBeNull()
+  })
+
+  it('clears the account progress cache on logout while preserving cloud progress', async () => {
+    const state = recordSubmission(createInitialProgress(), { questionId: 'filter-1', correct: true, localDate: '2026-09-01' })
+    const api = createTestProgressApi(state)
+    window.history.replaceState(null, '', '/#/stats')
+    render(<App authClient={createApprovedAuthClient()} progressApi={api} />)
+    await screen.findByTestId('stats-xp')
+    expect(window.localStorage.getItem(cloudProgressCacheKey(approvedTestUser.id))).not.toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '退出登录' }))
+    await screen.findByRole('heading', { name: '登录 SQL 搭子' })
+    expect(window.localStorage.getItem(cloudProgressCacheKey(approvedTestUser.id))).toBeNull()
+    expect(screen.queryByTestId('stats-xp')).not.toBeInTheDocument()
+    expect((await api.load()).state.xp).toBe(15)
+  })
 
   it('renders the SQL learning product identity', async () => {
     renderApp()
@@ -23,7 +47,7 @@ describe('App', () => {
     renderApp()
     await waitFor(() => expect(window.location.hash).toBe('#/learn'))
     expect(await screen.findByRole('heading', { name: '学习路径' })).toBeInTheDocument()
-    await waitFor(() => expect(JSON.parse(window.localStorage.getItem(PROGRESS_STORAGE_KEY) ?? '{}').lastRoute).toBe('#/learn'))
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem(cloudProgressCacheKey(approvedTestUser.id)) ?? '{}').state.lastRoute).toBe('#/learn'))
   })
 
   it.each(['#/exercise/%E0%A4%A/filter-1', '#/practice/extra', '#/not-a-route'])('replaces malformed or extra-segment hash %s', async (hash) => {
@@ -31,7 +55,7 @@ describe('App', () => {
     const { unmount } = renderApp()
     await waitFor(() => expect(window.location.hash).toBe('#/learn'))
     await screen.findByRole('heading', { name: '学习路径' })
-    await waitFor(() => expect(JSON.parse(window.localStorage.getItem(PROGRESS_STORAGE_KEY) ?? '{}').lastRoute).toBe('#/learn'))
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem(cloudProgressCacheKey(approvedTestUser.id)) ?? '{}').state.lastRoute).toBe('#/learn'))
     unmount()
   })
 

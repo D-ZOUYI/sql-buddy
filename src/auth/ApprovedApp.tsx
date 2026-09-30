@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { ProgressProvider } from '../progress/ProgressProvider'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createProgressApi, type ProgressApi } from '../progress/remote/api'
+import { RemoteProgressGate, type RegisterProgressCleanup } from '../progress/remote/RemoteProgressGate'
 import { LearningRouter } from '../app/LearningRouter'
 import { navigateToRoute, readHashRoute, subscribeToHashRoute, type AppRoute } from '../app/hash-route'
 import { useAuth } from './AuthProvider'
@@ -12,6 +13,8 @@ import type { ApiTransport } from '../api/client'
 export interface ApprovedAppProps {
   readonly adminApi?: AdminApi
   readonly transport?: ApiTransport
+  readonly progressApi?: ProgressApi
+  readonly registerProgressCleanup?: RegisterProgressCleanup
 }
 
 const isLearningRoute = (route: AppRoute): boolean => (
@@ -33,8 +36,9 @@ const useCurrentHashRoute = (): AppRoute | null => {
   return route
 }
 
-export const ApprovedApp = ({ adminApi, transport }: ApprovedAppProps = {}) => {
-  const { state } = useAuth()
+export const ApprovedApp = ({ adminApi, transport, progressApi, registerProgressCleanup }: ApprovedAppProps = {}) => {
+  const { state, actions } = useAuth()
+  const progressClient = useMemo(() => progressApi ?? createProgressApi(transport), [progressApi, transport])
   const route = useCurrentHashRoute()
   const requestedRouteRef = useRef<AppRoute | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
@@ -81,5 +85,7 @@ export const ApprovedApp = ({ adminApi, transport }: ApprovedAppProps = {}) => {
     <AdminPage api={adminApi} transport={transport} />
   </div>
   if (route === null || route.kind === 'auth' || route.kind === 'admin') return <main className="auth-loading" aria-live="polite">正在打开账号页面…</main>
-  return <ProgressProvider><LearningRouter statusMessage={statusMessage} /></ProgressProvider>
+  return <RemoteProgressGate key={state.user.id} userId={state.user.id} api={progressClient} authOffline={state.offline} registerCleanup={registerProgressCleanup} verifySession={actions.refresh}>
+    <LearningRouter statusMessage={statusMessage} />
+  </RemoteProgressGate>
 }
