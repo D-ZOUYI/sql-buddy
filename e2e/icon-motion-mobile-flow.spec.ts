@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 test.use({ contextOptions: { reducedMotion: 'reduce' } })
 
@@ -9,6 +9,7 @@ const expectNoHorizontalOverflow = async (page: import('@playwright/test').Page)
 test('mobile stats expose compact growth icons with reduced motion and image fallback', async ({ page }) => {
   await page.goto('/')
   await page.evaluate(() => localStorage.clear())
+  await expect(page.getByRole('heading', { name: '学习路径' })).toBeVisible()
   await page.goto('/#/stats')
 
   await expect(page.locator('.growth-status--compact')).toBeVisible()

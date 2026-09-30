@@ -20,7 +20,8 @@
     "coverage": "npm run coverage:client && npm run coverage:server",
     "coverage:client": "vitest run --coverage --coverage.reportsDirectory=coverage/client",
     "coverage:server": "vitest run --config vitest.server.config.ts --coverage --coverage.reportsDirectory=coverage/server",
-    "e2e": "playwright test"
+    "e2e:prepare": "tsx server/scripts/prepare-e2e.ts",
+    "e2e": "npm run e2e:prepare && playwright test --config playwright.v3.config.ts"
   },
   "dependencies": {
     "react": "^19.2.8",

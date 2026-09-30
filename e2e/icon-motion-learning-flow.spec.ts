@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+import type { Page } from '@playwright/test'
 
 const addTokens = async (page: Page, labels: readonly string[]) => {
   for (const label of labels) {

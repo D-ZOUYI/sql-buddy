@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 test('desktop learner can inspect daily growth, calendar and streak protection', async ({ page }) => {
   await page.goto('/')
