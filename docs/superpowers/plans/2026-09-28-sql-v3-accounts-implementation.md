@@ -1,5 +1,19 @@
 # SQL 搭子第三版账号系统 Implementation Plan
 
+## 执行结果（2026-09-30）
+
+任务 1–13 已实现并通过规格审查、代码质量审查和最终回归。采用已批准的 Node.js + SQLite 方案，未引入 Supabase。
+
+- `npm test`：前端 430 项、服务端 163 项通过。
+- `npm run build`：前后端类型检查及构建通过。
+- `npm run coverage`：通过；行覆盖率前端 95.52%、服务端 87.15%。
+- `npm run e2e`：桌面及 390px 手机端 39 项通过；1 项手机专用测试在桌面端按设计跳过。
+- 已构建生产服务冒烟验证通过：页面与健康接口 200，未登录进度接口 401 且禁止缓存。
+- SQLite 关闭后备份/恢复演练通过，账号、审核记录与学习进度保持一致。
+- 终审发现的跨标签账号串写、管理员身份重挂载、请求超时、账号响应缓存和启动失败退出状态问题均已修复并加入回归测试。
+
+运行和初始化管理员步骤见 `README.md`。原有视觉计划、默认 Playwright 配置及未跟踪视觉测试未纳入本版提交。当前保留 `feature/sql-learning-mvp` 分支，尚未合并或推送。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 为现有 SQL 学习网站加入 Node.js + SQLite 真实账号、人工审核、跨设备进度与受保护管理后台。
@@ -44,7 +58,7 @@
 - Create: `server/http/node-adapter.ts`
 - Test: `server/app.test.ts`
 
-- [ ] **Step 1: Write the failing server smoke test**
+- [x] **Step 1: Write the failing server smoke test**
 
 ```ts
 // server/app.test.ts
@@ -65,13 +79,13 @@ describe('API app', () => {
 })
 ```
 
-- [ ] **Step 2: Run the test and verify the missing module failure**
+- [x] **Step 2: Run the test and verify the missing module failure**
 
 Run: `npx vitest run --config vitest.server.config.ts server/app.test.ts`
 
 Expected: FAIL because `vitest.server.config.ts` and `server/app.ts` do not exist.
 
-- [ ] **Step 3: Install only the development tooling needed to run and bundle TypeScript server code**
+- [x] **Step 3: Install only the development tooling needed to run and bundle TypeScript server code**
 
 Run: `npm install --save-dev @types/node concurrently tsx tsup`
 
@@ -97,7 +111,7 @@ Update scripts to keep the original commands recognizable:
 }
 ```
 
-- [ ] **Step 4: Add the minimal server configuration, handler and Node adapter**
+- [x] **Step 4: Add the minimal server configuration, handler and Node adapter**
 
 ```ts
 // server/config.ts
@@ -189,7 +203,7 @@ server.listen(config.port, config.host)
 
 Add `server.proxy['/api'] = 'http://127.0.0.1:8787'` to `vite.config.ts`; configure `vitest.server.config.ts` with `environment: 'node'`, `globals: true`, and `include: ['server/**/*.test.ts']`. Configure `tsconfig.server.json` with strict ES2023/Bundler type checking over `server/**/*.ts`. Add `data/`, `.env`, and `dist-server/` to `.gitignore`.
 
-- [ ] **Step 5: Run smoke tests and type/build checks**
+- [x] **Step 5: Run smoke tests and type/build checks**
 
 Run: `npm run test:server -- server/app.test.ts`
 
@@ -199,7 +213,7 @@ Run: `npm run build`
 
 Expected: client and server type checks pass; `dist/` and `dist-server/index.js` are created.
 
-- [ ] **Step 6: Commit the server skeleton**
+- [x] **Step 6: Commit the server skeleton**
 
 ```powershell
 git add package.json package-lock.json vite.config.ts .gitignore tsconfig.server.json vitest.server.config.ts server
@@ -218,7 +232,7 @@ git commit -m "feat: add lightweight node server"
 - Test: `server/db/database.test.ts`
 - Test: `server/db/users.test.ts`
 
-- [ ] **Step 1: Write failing repository tests**
+- [x] **Step 1: Write failing repository tests**
 
 ```ts
 // server/db/users.test.ts
@@ -249,13 +263,13 @@ describe('user repository', () => {
 })
 ```
 
-- [ ] **Step 2: Run the repository test and verify it fails**
+- [x] **Step 2: Run the repository test and verify it fails**
 
 Run: `npm run test:server -- server/db/users.test.ts`
 
 Expected: FAIL because the database modules do not exist.
 
-- [ ] **Step 3: Implement migrations and focused repositories**
+- [x] **Step 3: Implement migrations and focused repositories**
 
 ```ts
 // server/db/database.ts
@@ -345,13 +359,13 @@ export interface UserRepository {
 
 Implement sessions as `insert`, `findActiveByTokenHash`, `revoke`, and `revokeAllForUser`; implement audit as `append` and `listForTarget`. Each row mapper must enumerate known columns instead of returning unchecked SQLite objects.
 
-- [ ] **Step 4: Run database tests**
+- [x] **Step 4: Run database tests**
 
 Run: `npm run test:server -- server/db/database.test.ts server/db/users.test.ts`
 
 Expected: schema creation, unique username and repository round trips PASS.
 
-- [ ] **Step 5: Commit database foundations**
+- [x] **Step 5: Commit database foundations**
 
 ```powershell
 git add server/db
@@ -366,7 +380,7 @@ git commit -m "feat: add sqlite account schema"
 - Test: `server/auth/username.test.ts`
 - Test: `server/auth/password.test.ts`
 
-- [ ] **Step 1: Write failing domain tests**
+- [x] **Step 1: Write failing domain tests**
 
 ```ts
 // server/auth/username.test.ts
@@ -406,13 +420,13 @@ describe('password security', () => {
 })
 ```
 
-- [ ] **Step 2: Verify both suites fail**
+- [x] **Step 2: Verify both suites fail**
 
 Run: `npm run test:server -- server/auth/username.test.ts server/auth/password.test.ts`
 
 Expected: FAIL because both modules are missing.
 
-- [ ] **Step 3: Implement strict username normalization and scrypt hashing**
+- [x] **Step 3: Implement strict username normalization and scrypt hashing**
 
 ```ts
 // server/auth/username.ts
@@ -457,13 +471,13 @@ export const verifyPassword = async (password: string, stored: StoredPassword): 
 }
 ```
 
-- [ ] **Step 4: Run focused and full server tests**
+- [x] **Step 4: Run focused and full server tests**
 
 Run: `npm run test:server -- server/auth/username.test.ts server/auth/password.test.ts`
 
 Expected: all username and password tests PASS.
 
-- [ ] **Step 5: Commit credential primitives**
+- [x] **Step 5: Commit credential primitives**
 
 ```powershell
 git add server/auth
@@ -483,7 +497,7 @@ git commit -m "feat: secure account credentials"
 - Modify: `server/index.ts`
 - Test: `server/routes/auth.test.ts`
 
-- [ ] **Step 1: Write the failing auth API flow**
+- [x] **Step 1: Write the failing auth API flow**
 
 ```ts
 // server/routes/auth.test.ts
@@ -533,13 +547,13 @@ describe('auth routes', () => {
 })
 ```
 
-- [ ] **Step 2: Run the auth route test and verify it fails**
+- [x] **Step 2: Run the auth route test and verify it fails**
 
 Run: `npm run test:server -- server/routes/auth.test.ts`
 
 Expected: FAIL because the route and test factory modules are missing.
 
-- [ ] **Step 3: Implement opaque sessions and auth service**
+- [x] **Step 3: Implement opaque sessions and auth service**
 
 ```ts
 // server/auth/session.ts
@@ -573,7 +587,7 @@ Registration trims and requires a 1–500 character reason, rejects password mis
 
 Add bounded JSON parsing in `server/http/json.ts` and exact Cookie serialization/parsing in `server/http/cookies.ts`. `Set-Cookie` must be `HttpOnly; SameSite=Lax; Path=/; Max-Age=604800`, with `Secure` only when `config.production` is true.
 
-- [ ] **Step 4: Wire routes and test application dependencies**
+- [x] **Step 4: Wire routes and test application dependencies**
 
 `createApiApp` now accepts the dependencies available in this task:
 
@@ -592,7 +606,7 @@ Task 5 extends this interface with `admin: AdminService`, Task 6 adds `progress:
 
 The production branch in `server/index.ts` now opens the configured database, runs migrations, constructs repositories/services, and passes them to `createApiApp`. `SIGINT` and `SIGTERM` stop accepting requests, close the HTTP server, then close SQLite. No route imports a global database singleton.
 
-- [ ] **Step 5: Run auth, server and existing client tests**
+- [x] **Step 5: Run auth, server and existing client tests**
 
 Run: `npm run test:server -- server/routes/auth.test.ts`
 
@@ -602,7 +616,7 @@ Run: `npm test`
 
 Expected: existing client suite and new server suite PASS.
 
-- [ ] **Step 6: Commit auth APIs**
+- [x] **Step 6: Commit auth APIs**
 
 ```powershell
 git add server/app.ts server/index.ts server/http server/auth server/routes/auth.ts server/test
@@ -620,7 +634,7 @@ git commit -m "feat: add account registration and login"
 - Test: `server/admin/service.test.ts`
 - Test: `server/routes/admin.test.ts`
 
-- [ ] **Step 1: Write failing legal-transition and permission tests**
+- [x] **Step 1: Write failing legal-transition and permission tests**
 
 ```ts
 // server/admin/service.test.ts
@@ -650,13 +664,13 @@ it('forbids learners and lets an admin approve a pending account', async () => {
 })
 ```
 
-- [ ] **Step 2: Run both tests and verify failure**
+- [x] **Step 2: Run both tests and verify failure**
 
 Run: `npm run test:server -- server/admin/service.test.ts server/routes/admin.test.ts`
 
 Expected: FAIL because admin services and routes are missing.
 
-- [ ] **Step 3: Implement explicit status transitions in transactions**
+- [x] **Step 3: Implement explicit status transitions in transactions**
 
 ```ts
 export interface AdminUser extends PublicUser {
@@ -677,7 +691,7 @@ export interface AdminService {
 
 Allowed transitions are `pending → approved`, `pending → rejected`, `approved → suspended`, and `suspended → approved`. `reject` and `suspend` require trimmed 1–500 character reasons. Each transition and audit append run inside one `database.exec('BEGIN IMMEDIATE')` / commit / rollback boundary. Admin middleware requires both `role = admin` and `status = approved`; role is never accepted from a request body.
 
-- [ ] **Step 4: Add admin routes and interactive bootstrap command**
+- [x] **Step 4: Add admin routes and interactive bootstrap command**
 
 Routes use fixed action names and parameterized IDs. Add script:
 
@@ -688,13 +702,13 @@ Routes use fixed action names and parameterized IDs. Add script:
 
 `create-admin.ts` uses `node:readline/promises` for the username and a local `readSecret(prompt)` helper that temporarily enables raw TTY input, prints `*` per character, restores the original raw-mode state in `finally`, and handles Ctrl+C. It asks for the password twice, calls the same username/password helpers, inserts `role = admin/status = approved`, and refuses to overwrite an existing username. Password input must not be echoed or printed to logs; after creation print only the username and database path.
 
-- [ ] **Step 5: Run focused and full server tests**
+- [x] **Step 5: Run focused and full server tests**
 
 Run: `npm run test:server -- server/admin/service.test.ts server/routes/admin.test.ts`
 
 Expected: transition, audit, reason and permission tests PASS.
 
-- [ ] **Step 6: Commit administrator workflow**
+- [x] **Step 6: Commit administrator workflow**
 
 ```powershell
 git add package.json server/admin server/routes/admin.ts server/scripts/create-admin.ts server/app.ts
@@ -711,7 +725,7 @@ git commit -m "feat: add administrator account review"
 - Test: `server/progress/service.test.ts`
 - Test: `server/routes/progress.test.ts`
 
-- [ ] **Step 1: Write failing progress concurrency tests**
+- [x] **Step 1: Write failing progress concurrency tests**
 
 ```ts
 // server/progress/service.test.ts
@@ -736,13 +750,13 @@ it('records exactly one explicit import decision', () => {
 })
 ```
 
-- [ ] **Step 2: Run and verify the missing service failure**
+- [x] **Step 2: Run and verify the missing service failure**
 
 Run: `npm run test:server -- server/progress/service.test.ts server/routes/progress.test.ts`
 
 Expected: FAIL because progress repository, service and routes are missing.
 
-- [ ] **Step 3: Implement snapshot validation and optimistic updates**
+- [x] **Step 3: Implement snapshot validation and optimistic updates**
 
 ```ts
 export interface ProgressEnvelope {
@@ -762,7 +776,7 @@ export interface ProgressService {
 
 Use `isProgressStateV2` before every write. Reject JSON over 1 MiB. Inside `BEGIN IMMEDIATE`, re-read the current row, require `baseRevision === current.revision`, construct `{ ...candidate, revision: current.revision + 1 }`, validate again, and update with a guarded `WHERE user_id = ? AND revision = ?`. `load` lazily inserts `createInitialProgress(beijingDate(now()))` for approved users. `decideImport` requires `import_choice IS NULL`; local choice additionally requires an initial cloud row and a valid local snapshot.
 
-- [ ] **Step 4: Add approved-only API routes**
+- [x] **Step 4: Add approved-only API routes**
 
 Implement:
 
@@ -775,13 +789,13 @@ POST /api/progress/reset    { baseRevision }
 
 Authentication must return `403 account_not_approved` for pending, rejected or suspended users. Conflict responses use `409` with `progress_conflict` or `import_already_decided`, never an unconditional last-write-wins update.
 
-- [ ] **Step 5: Run progress API and full server tests**
+- [x] **Step 5: Run progress API and full server tests**
 
 Run: `npm run test:server -- server/progress/service.test.ts server/routes/progress.test.ts`
 
 Expected: load, import, reset, stale revision and authorization tests PASS.
 
-- [ ] **Step 6: Commit progress APIs**
+- [x] **Step 6: Commit progress APIs**
 
 ```powershell
 git add server/db/progress.ts server/progress server/routes/progress.ts server/app.ts
@@ -800,7 +814,7 @@ git commit -m "feat: add revision-safe cloud progress"
 - Test: `server/http/security.test.ts`
 - Test: `server/http/static.test.ts`
 
-- [ ] **Step 1: Write failing security tests**
+- [x] **Step 1: Write failing security tests**
 
 ```ts
 it('rejects a state-changing request from another origin', async () => {
@@ -823,13 +837,13 @@ it('rate limits repeated login attempts for one normalized username', async () =
 })
 ```
 
-- [ ] **Step 2: Run the security suite and verify failure**
+- [x] **Step 2: Run the security suite and verify failure**
 
 Run: `npm run test:server -- server/http/security.test.ts server/http/static.test.ts`
 
 Expected: FAIL because Origin, limiter and static helpers are absent.
 
-- [ ] **Step 3: Implement Origin, bounded bodies, request IDs and rate limiting**
+- [x] **Step 3: Implement Origin, bounded bodies, request IDs and rate limiting**
 
 ```ts
 export interface RequestLimiter {
@@ -854,11 +868,11 @@ For `POST`, `PUT` and `PATCH`, require `Origin === config.allowedOrigin`; health
 
 The Node adapter passes `request.socket.remoteAddress ?? 'unknown'` in a non-user-controlled request context instead of trusting inbound forwarding headers.
 
-- [ ] **Step 4: Serve production assets without path traversal**
+- [x] **Step 4: Serve production assets without path traversal**
 
 `server/http/static.ts` resolves files under `dist/`, rejects decoded paths escaping that root, maps known MIME types, serves `index.html` for `/`, and returns 404 for unknown assets. `server/index.ts` delegates `/api/*` to the API handler and other production requests to the static handler. Development remains Vite + API proxy.
 
-- [ ] **Step 5: Run all server tests and production smoke test**
+- [x] **Step 5: Run all server tests and production smoke test**
 
 Run: `npm run test:server`
 
@@ -868,7 +882,7 @@ Run: `npm run build; $process = Start-Process node -ArgumentList 'dist-server/in
 
 Expected: `{ ok: true, service: 'sql-buddy-api' }` and the helper process is stopped.
 
-- [ ] **Step 6: Commit hardened server delivery**
+- [x] **Step 6: Commit hardened server delivery**
 
 ```powershell
 git add server/http server/app.ts server/index.ts
@@ -886,7 +900,7 @@ git commit -m "feat: harden account api delivery"
 - Test: `src/auth/api.test.ts`
 - Test: `src/auth/AuthProvider.test.tsx`
 
-- [ ] **Step 1: Write failing Provider tests with an injected fake client**
+- [x] **Step 1: Write failing Provider tests with an injected fake client**
 
 ```tsx
 it('restores a session before exposing authenticated content', async () => {
@@ -912,13 +926,13 @@ it('uses an unexpired public profile cache only as an offline session', async ()
 })
 ```
 
-- [ ] **Step 2: Run and verify missing modules**
+- [x] **Step 2: Run and verify missing modules**
 
 Run: `npm run test:client -- src/api/client.test.ts src/auth/api.test.ts src/auth/AuthProvider.test.tsx`
 
 Expected: FAIL because `src/api/` and `src/auth/` do not exist.
 
-- [ ] **Step 3: Define stable client-side types and API error mapping**
+- [x] **Step 3: Define stable client-side types and API error mapping**
 
 ```ts
 export type AccountStatus = 'pending' | 'approved' | 'rejected' | 'suspended'
@@ -980,7 +994,7 @@ export const createApiTransport = (fetcher: typeof fetch = fetch): ApiTransport 
 
 `createAuthApi(transport)` adds JSON content type for bodies and exposes `session`, `register`, `login`, `logout`, and `resubmit`.
 
-- [ ] **Step 4: Implement `AuthProvider` with no learning-state knowledge**
+- [x] **Step 4: Implement `AuthProvider` with no learning-state knowledge**
 
 ```ts
 export interface AuthActions {
@@ -1003,7 +1017,7 @@ On mount call `session()`. Each mutation serializes pending state, stores only t
 
 Schedule a timeout for `expiresAt` that clears the authenticated state at expiry, and refresh the session when the browser returns online. Subscribe to the shared transport: `unauthorized` clears the session; `account_not_approved` refreshes the profile so a suspension or rejection replaces the learning UI. Logout clears the account cache, clears state, and calls `onSessionCleared(previousUserId)` in a `finally` block so stale in-memory progress and its per-user cache cannot survive a network error. `AuthProviderProps` defines `client`, `transport`, optional `onSessionCleared(userId)`, and injectable `now()` for expiry tests. Export `useAuth` with the same provider guard style as `useProgress`.
 
-- [ ] **Step 5: Run frontend auth tests and full client regression**
+- [x] **Step 5: Run frontend auth tests and full client regression**
 
 Run: `npm run test:client -- src/api/client.test.ts src/auth/api.test.ts src/auth/AuthProvider.test.tsx`
 
@@ -1013,7 +1027,7 @@ Run: `npm run test:client`
 
 Expected: all prior client tests remain PASS.
 
-- [ ] **Step 6: Commit auth state foundation**
+- [x] **Step 6: Commit auth state foundation**
 
 ```powershell
 git add src/api src/auth
@@ -1035,7 +1049,7 @@ git commit -m "feat: add frontend account session state"
 - Test: `src/app/hash-route.test.ts`
 - Test: `src/app/App.test.tsx`
 
-- [ ] **Step 1: Write failing route and account-state tests**
+- [x] **Step 1: Write failing route and account-state tests**
 
 ```tsx
 it('shows one card with login and registration tabs when signed out', async () => {
@@ -1065,13 +1079,13 @@ expect(parseHashRoute('#/auth')).toEqual({ kind: 'auth' })
 expect(parseHashRoute('#/admin')).toEqual({ kind: 'admin' })
 ```
 
-- [ ] **Step 2: Run targeted tests and verify failure**
+- [x] **Step 2: Run targeted tests and verify failure**
 
 Run: `npm run test:client -- src/auth/AuthPage.test.tsx src/app/hash-route.test.ts src/app/App.test.tsx`
 
 Expected: FAIL because account UI and new route kinds are absent.
 
-- [ ] **Step 3: Implement the approved route boundary**
+- [x] **Step 3: Implement the approved route boundary**
 
 ```tsx
 // src/auth/ApprovedApp.tsx
@@ -1090,7 +1104,7 @@ Move the existing Router body into exported `LearningRouter`; wrap the root as `
 
 When a signed-out visitor requests a known protected hash, keep that parsed route in memory without placing arbitrary text in a URL parameter. After an approved login, restore it only if it is a learning route; restore `admin` only for an administrator. Otherwise navigate to `#/learn`. Add App tests for direct protected navigation, learner denial and administrator restoration.
 
-- [ ] **Step 4: Build the final single-card auth states**
+- [x] **Step 4: Build the final single-card auth states**
 
 The form fields are exactly `用户名`, `密码`, `确认密码`, and `申请理由`. Use `role="tablist"`, `aria-selected`, native labels, `aria-describedby` errors and a show/hide password button. Pending, rejected and suspended states render inside the same card; only rejected exposes editable reason and resubmit.
 
@@ -1106,13 +1120,13 @@ Add exact layout rules:
 .auth-form textarea { min-height: 7rem; resize: vertical; }
 ```
 
-- [ ] **Step 5: Run account, accessibility and regression tests**
+- [x] **Step 5: Run account, accessibility and regression tests**
 
 Run: `npm run test:client -- src/auth/AuthPage.test.tsx src/app/hash-route.test.ts src/app/App.test.tsx src/app/accessibility.test.tsx`
 
 Expected: signed-out, four account states, route gating and accessible labels PASS.
 
-- [ ] **Step 6: Commit auth experience**
+- [x] **Step 6: Commit auth experience**
 
 ```powershell
 git add src/auth src/app src/styles/global.css
@@ -1134,7 +1148,7 @@ git commit -m "feat: gate learning behind account approval"
 - Test: `src/admin/AdminPage.test.tsx`
 - Test: `src/layout/AppShell.test.tsx`
 
-- [ ] **Step 1: Write failing account-menu and review tests**
+- [x] **Step 1: Write failing account-menu and review tests**
 
 ```tsx
 it('shows username, admin link and logout for an administrator', async () => {
@@ -1154,13 +1168,13 @@ it('requires a reason before rejecting an applicant', async () => {
 })
 ```
 
-- [ ] **Step 2: Run targeted tests and verify missing components**
+- [x] **Step 2: Run targeted tests and verify missing components**
 
 Run: `npm run test:client -- src/auth/AccountMenu.test.tsx src/admin/AdminPage.test.tsx src/layout/AppShell.test.tsx`
 
 Expected: FAIL because menu and admin components do not exist.
 
-- [ ] **Step 3: Implement the account entry without disturbing existing growth cards**
+- [x] **Step 3: Implement the account entry without disturbing existing growth cards**
 
 Desktop `AccountMenu` is placed after the navigation at the bottom of `.app-shell__rail`; mobile variant is placed in the brand row. It displays the first username character as a text avatar, username, optional `审核后台`, and `退出登录`. It never overlaps `GrowthStatus`; focus mode keeps only the compact mobile entry.
 
@@ -1170,19 +1184,19 @@ Insert the exact component immediately after the existing desktop `Navigation` c
 <AccountMenu variant="desktop" />
 ```
 
-- [ ] **Step 4: Implement the review table and guarded actions**
+- [x] **Step 4: Implement the review table and guarded actions**
 
 `createAdminApi` receives the shared `ApiTransport` and exposes `list`, `detail`, `approve`, `reject`, `suspend`, and `restore`. `AdminPage` shows status filters, username, submitted time, short reason, status and actions. Clicking a username opens full reason and audit history. Approval/restoration use confirmation; rejection/suspension require reason text.
 
 Use a native `<table>` inside an overflow container on desktop and the same semantic table scrolls on narrow screens. After a successful action, replace the affected row from the API response and announce the result via `aria-live`; do not optimistically invent a state.
 
-- [ ] **Step 5: Run UI and routing tests**
+- [x] **Step 5: Run UI and routing tests**
 
 Run: `npm run test:client -- src/auth/AccountMenu.test.tsx src/admin/AdminPage.test.tsx src/layout/AppShell.test.tsx src/app/App.test.tsx`
 
 Expected: desktop/mobile entry, role visibility, admin table and action dialogs PASS.
 
-- [ ] **Step 6: Commit account and admin UI**
+- [x] **Step 6: Commit account and admin UI**
 
 ```powershell
 git add src/auth/AccountMenu.tsx src/admin src/layout/AppShell.tsx src/styles/global.css
@@ -1198,7 +1212,7 @@ git commit -m "feat: add account menu and review dashboard"
 - Test: `src/progress/ProgressProvider.test.tsx`
 - Test: `src/progress/transactions.test.ts`
 
-- [ ] **Step 1: Write a failing injected-coordinator test**
+- [x] **Step 1: Write a failing injected-coordinator test**
 
 ```tsx
 it('uses an injected coordinator and exposes read-only state', async () => {
@@ -1212,13 +1226,13 @@ it('uses an injected coordinator and exposes read-only state', async () => {
 })
 ```
 
-- [ ] **Step 2: Run the focused test and verify prop/type failure**
+- [x] **Step 2: Run the focused test and verify prop/type failure**
 
 Run: `npm run test:client -- src/progress/ProgressProvider.test.tsx`
 
 Expected: FAIL because `resources` and `readOnly` do not exist.
 
-- [ ] **Step 3: Introduce one stable Provider resource interface**
+- [x] **Step 3: Introduce one stable Provider resource interface**
 
 ```ts
 export interface ProgressProviderResources {
@@ -1242,13 +1256,13 @@ export interface ProgressContextValue {
 
 `ProgressProvider` accepts optional `resources`. Without it, construct the exact current local storage/coordinator path so existing tests and behavior remain unchanged. When `writable` is false, answer submission, hint recording, challenge completion, freeze purchase, reset and streak settlement reject before executing reducers with `ProgressWriteError('offline_readonly')`; `reload` remains allowed. Do not schedule midnight settlement while read-only. Add a `setWritable` path by remounting the remote resources key rather than mutating coordinator identity mid-action.
 
-- [ ] **Step 4: Run all progress tests**
+- [x] **Step 4: Run all progress tests**
 
 Run: `npm run test:client -- src/progress`
 
 Expected: injected resources and every existing local persistence/reward test PASS.
 
-- [ ] **Step 5: Commit the provider seam**
+- [x] **Step 5: Commit the provider seam**
 
 ```powershell
 git add src/progress
@@ -1273,7 +1287,7 @@ git commit -m "refactor: allow remote progress coordination"
 - Test: `src/progress/remote/coordinator.test.ts`
 - Test: `src/progress/remote/RemoteProgressGate.test.tsx`
 
-- [ ] **Step 1: Write failing conflict, import and offline tests**
+- [x] **Step 1: Write failing conflict, import and offline tests**
 
 ```ts
 it('reloads and replays one pure action after a revision conflict', async () => {
@@ -1304,13 +1318,13 @@ it('renders cached progress read-only while offline', async () => {
 })
 ```
 
-- [ ] **Step 2: Run the remote progress tests and verify failure**
+- [x] **Step 2: Run the remote progress tests and verify failure**
 
 Run: `npm run test:client -- src/progress/remote`
 
 Expected: FAIL because the remote modules do not exist.
 
-- [ ] **Step 3: Implement the typed progress API and one-retry coordinator**
+- [x] **Step 3: Implement the typed progress API and one-retry coordinator**
 
 ```ts
 export interface ProgressApi {
@@ -1323,7 +1337,7 @@ export interface ProgressApi {
 
 `createRemoteProgressCoordinator` queues operations exactly like the local coordinator. On `progress_conflict`, call `load()`, re-run the supplied pure reducer once against the latest state, and save once more. Any second conflict is returned as `ProgressWriteError('progress_conflict')`. Update in-memory state and per-user cache only after a successful response; failed writes do not publish rewards.
 
-- [ ] **Step 4: Implement cache and import decision gate**
+- [x] **Step 4: Implement cache and import decision gate**
 
 Cache keys are `sql-buddy-cloud-cache:<userId>` and hold `{ userId, state, cachedAt }`; validate with `isProgressStateV2` before use. `hasMeaningfulLocalProgress` returns true only for completed/attempted questions, completed challenges, mistake entries, nonzero XP/gems, learned/frozen dates or a nondefault route—not merely the welcome freeze.
 
@@ -1339,17 +1353,17 @@ Import dialog shows local XP, gems, streak and completed question count. Both ch
 
 `App` accepts an optional `progressApi` test dependency and passes it to `RemoteProgressGate`; production constructs the real API from the shared transport. Update App and accessibility helpers to inject an initial cloud envelope so existing route, lock and accessibility expectations continue to exercise the learning UI without any network bypass in production code.
 
-- [ ] **Step 5: Disable every mutation while read-only**
+- [x] **Step 5: Disable every mutation while read-only**
 
 Use `readOnly` from `useProgress` to disable answer checking, hint recording, challenge completion, freeze purchase and reset controls. `LearningRouter` skips `setLastRoute` persistence while read-only, so route navigation and cached statistics remain readable without an unhandled rejected promise. Add one shared `OfflineReadOnlyBanner` with `role="status"`; never display a reward receipt for a rejected offline write. When an `online` event succeeds, remount writable resources, reload cloud state, and then run normal settlement.
 
-- [ ] **Step 6: Run remote, progress and page tests**
+- [x] **Step 6: Run remote, progress and page tests**
 
 Run: `npm run test:client -- src/progress/remote src/progress src/pages src/exercise`
 
 Expected: conflict replay, both import choices, cache validation, offline disabling and all existing learning flows PASS.
 
-- [ ] **Step 7: Commit cloud progress integration**
+- [x] **Step 7: Commit cloud progress integration**
 
 ```powershell
 git add src/progress src/auth/ApprovedApp.tsx src/auth/AuthProvider.tsx src/app/App.tsx src/app/App.test.tsx src/app/accessibility.test.tsx src/pages src/exercise src/ui src/styles/global.css
@@ -1373,7 +1387,7 @@ git commit -m "feat: sync approved user progress"
 - Modify: `e2e/icon-motion-learning-flow.spec.ts`
 - Modify: `e2e/icon-motion-mobile-flow.spec.ts`
 
-- [ ] **Step 1: Add a deterministic E2E database preparer**
+- [x] **Step 1: Add a deterministic E2E database preparer**
 
 `prepare-e2e.ts` resolves only `test-results/sql-buddy-e2e.sqlite`, verifies the resolved path remains inside the repository `test-results` directory before deleting an old database, migrates a fresh database, and creates one approved admin plus separate approved desktop/mobile visual-test learners through the same services. It prints no password or token.
 
@@ -1491,7 +1505,7 @@ export const test = base.extend({
 export { expect }
 ```
 
-- [ ] **Step 2: Write full browser journeys**
+- [x] **Step 2: Write full browser journeys**
 
 ```ts
 // e2e/auth-flow.spec.ts
@@ -1530,7 +1544,7 @@ test('registration approval and first login import', async ({ page }, testInfo) 
 
 Add explicit test bodies for rejected reason → resubmit, suspended account losing access, ordinary user denied admin, cloud revision conflict notice, local import/cloud choice, logout clearing learning UI, and 390px account menu layout. Each test clears cookies first, uses a unique valid username, and asserts by role/name rather than CSS internals.
 
-- [ ] **Step 3: Write setup, backup and recovery documentation**
+- [x] **Step 3: Write setup, backup and recovery documentation**
 
 `README.md` must include exact commands:
 
@@ -1545,7 +1559,7 @@ npm start
 
 Document `SQL_BUDDY_HOST`, `SQL_BUDDY_PORT`, `SQL_BUDDY_DB_PATH`, `SQL_BUDDY_ALLOWED_ORIGIN`, `NODE_ENV=production`, HTTPS requirement, persistent disk requirement, copying the SQLite file only after checkpointing/closing the process, and restoring a backup to the configured path. State clearly that there is no password recovery in version 3.
 
-- [ ] **Step 4: Run the complete verification matrix**
+- [x] **Step 4: Run the complete verification matrix**
 
 Run: `npm test`
 
@@ -1567,7 +1581,7 @@ Run: `git status --short`
 
 Expected: only the pre-existing unrelated visual-refresh changes remain unstaged; `data/`, `.env`, `dist/`, `dist-server/`, coverage and test artifacts are not tracked.
 
-- [ ] **Step 5: Commit delivery evidence without staging unrelated visual-refresh work**
+- [x] **Step 5: Commit delivery evidence without staging unrelated visual-refresh work**
 
 Commit only version-3 delivery files, preserving the existing modified default Playwright config and untracked visual test:
 
@@ -1576,6 +1590,6 @@ git add README.md package.json package-lock.json playwright.v3.config.ts server/
 git commit -m "test: verify v3 account journeys"
 ```
 
-- [ ] **Step 6: Request final code review**
+- [x] **Step 6: Request final code review**
 
 Use `superpowers:requesting-code-review` against the full version-3 commit range. Resolve every correctness or security issue, rerun the affected focused tests, then rerun `npm test`, `npm run build`, and `npm run e2e` before claiming completion.
