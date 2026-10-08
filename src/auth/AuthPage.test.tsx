@@ -42,14 +42,15 @@ describe('AuthPage', () => {
     expect(screen.queryByText('学习路径')).not.toBeInTheDocument()
   })
 
-  it('shows one card with login and registration tabs when signed out', async () => {
+  it('shows one card with the primary login action and a bottom registration switch when signed out', async () => {
     renderAuthPage({ user: null, expiresAt: null })
 
     expect(await screen.findByRole('heading', { name: '登录 SQL 搭子' })).toBeInTheDocument()
-    expect(screen.getByRole('tablist')).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '登录' })).toHaveAttribute('aria-selected', 'true')
-    await userEvent.click(screen.getByRole('tab', { name: '注册' }))
-    expect(screen.getByRole('tab', { name: '注册' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    expect(screen.getByText('没有账号？')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '注册账号' }))
+    expect(screen.getByRole('heading', { name: '注册 SQL 搭子' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '返回登录' })).toBeInTheDocument()
     expect(screen.getByLabelText('用户名')).toBeInTheDocument()
     expect(screen.getByLabelText('密码')).toBeInTheDocument()
     expect(screen.getByLabelText('确认密码')).toBeInTheDocument()
@@ -61,7 +62,7 @@ describe('AuthPage', () => {
     const client = renderAuthPage({ user: null, expiresAt: null })
     const user = userEvent.setup()
     await screen.findByRole('heading', { name: '登录 SQL 搭子' })
-    await user.click(screen.getByRole('tab', { name: '注册' }))
+    await user.click(screen.getByRole('button', { name: '注册账号' }))
     await user.type(screen.getByLabelText('用户名'), 'new-user')
     await user.type(screen.getByLabelText('密码'), 'secret')
     await user.type(screen.getByLabelText('确认密码'), 'different')
@@ -73,11 +74,29 @@ describe('AuthPage', () => {
     expect(screen.getByLabelText('确认密码')).toHaveAttribute('aria-describedby', expect.stringContaining('error'))
   })
 
+  it('returns to login after signing out of a newly registered pending account', async () => {
+    const client = renderAuthPage({ user: null, expiresAt: null })
+    const user = userEvent.setup()
+    await screen.findByRole('heading', { name: '登录 SQL 搭子' })
+    await user.click(screen.getByRole('button', { name: '注册账号' }))
+    await user.type(screen.getByLabelText('用户名'), 'SQL学员')
+    await user.type(screen.getByLabelText('密码', { exact: true }), '12345678')
+    await user.type(screen.getByLabelText('确认密码'), '12345678')
+    await user.type(screen.getByLabelText('申请理由'), '希望学习 SQL')
+    await user.click(screen.getByRole('button', { name: '提交注册申请' }))
+    expect(await screen.findByRole('heading', { name: '账号正在审核' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '退出登录' }))
+    expect(await screen.findByRole('heading', { name: '登录 SQL 搭子' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('确认密码')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '注册账号' })).toBeInTheDocument()
+    expect(client.logout).toHaveBeenCalledTimes(1)
+  })
+
   it('clears a field error when the corresponding value changes', async () => {
     renderAuthPage({ user: null, expiresAt: null })
     const user = userEvent.setup()
     await screen.findByRole('heading', { name: '登录 SQL 搭子' })
-    await user.click(screen.getByRole('tab', { name: '注册' }))
+    await user.click(screen.getByRole('button', { name: '注册账号' }))
     await user.type(screen.getByLabelText('密码'), 'secret')
     await user.type(screen.getByLabelText('确认密码'), 'different')
     await user.click(screen.getByRole('button', { name: '提交注册申请' }))
@@ -95,7 +114,7 @@ describe('AuthPage', () => {
     renderAuthPage({ user: null, expiresAt: null })
     const user = userEvent.setup()
     await screen.findByRole('heading', { name: '登录 SQL 搭子' })
-    await user.click(screen.getByRole('tab', { name: '注册' }))
+    await user.click(screen.getByRole('button', { name: '注册账号' }))
     await user.click(screen.getByRole('button', { name: '提交注册申请' }))
 
     const confirmation = screen.getByLabelText('确认密码')
@@ -103,8 +122,8 @@ describe('AuthPage', () => {
     expect(confirmation).toHaveAttribute('aria-describedby', expect.stringContaining('error'))
     expect(screen.getByText('请再次输入密码')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('tab', { name: '登录' }))
-    await user.click(screen.getByRole('tab', { name: '注册' }))
+    await user.click(screen.getByRole('button', { name: '返回登录' }))
+    await user.click(screen.getByRole('button', { name: '注册账号' }))
     const freshConfirmation = screen.getByLabelText('确认密码')
     expect(freshConfirmation).toHaveAttribute('aria-invalid', 'false')
     expect(freshConfirmation).not.toHaveAttribute('aria-describedby')
@@ -122,7 +141,7 @@ describe('AuthPage', () => {
     await waitFor(() => expect(client.login).toHaveBeenCalled())
     expect(await screen.findByRole('status')).toHaveTextContent('用户名或密码不正确')
 
-    await user.click(screen.getByRole('tab', { name: '注册' }))
+    await user.click(screen.getByRole('button', { name: '注册账号' }))
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 

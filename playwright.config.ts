@@ -13,12 +13,12 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop-chromium',
-      testMatch: /learning-flow\.spec\.ts/,
+      testMatch: /(?:learning-flow|visual-refresh)\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1365, height: 768 } },
     },
     {
       name: 'mobile-chromium',
-      testMatch: /mobile-flow\.spec\.ts/,
+      testMatch: /(?:mobile-flow|visual-refresh)\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 } },
     },
   ],

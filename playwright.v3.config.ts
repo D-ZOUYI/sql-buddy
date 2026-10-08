@@ -3,6 +3,8 @@ import { defineConfig, devices } from '@playwright/test'
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
+  // Bound browser load so real scroll/press animations stay within timeouts.
+  workers: 2,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,
   globalSetup: './e2e/global-setup.ts',
@@ -17,7 +19,7 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop-chromium',
-      testMatch: /(?:learning-flow|growth-learning-flow|icon-motion-learning-flow|visual-refresh-v3|auth-flow)\.spec\.ts/,
+      testMatch: /(?:learning-flow|growth-learning-flow|icon-motion-learning-flow|visual-refresh-v3|auth-flow|course-expansion|difficulty-and-solutions|smart-review)\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1365, height: 768 },
@@ -26,7 +28,7 @@ export default defineConfig({
     },
     {
       name: 'mobile-chromium',
-      testMatch: /(?:mobile-flow|growth-mobile-flow|icon-motion-mobile-flow|visual-refresh-v3|auth-flow)\.spec\.ts/,
+      testMatch: /(?:mobile-flow|growth-mobile-flow|icon-motion-mobile-flow|visual-refresh-v3|auth-flow|course-expansion|difficulty-and-solutions|smart-review)\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 390, height: 844 },
@@ -36,7 +38,9 @@ export default defineConfig({
   ],
   webServer: {
     command: 'npm run dev',
-    url: 'http://127.0.0.1:5173',
+    // Vite may be ready before the concurrently started API. The proxied
+    // health route becomes available only when both services are listening.
+    url: 'http://127.0.0.1:5173/api/health',
     reuseExistingServer: false,
     env: {
       NODE_ENV: 'development',

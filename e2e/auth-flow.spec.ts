@@ -32,7 +32,7 @@ const clearBrowserSession = async (page: Page): Promise<void> => {
 }
 
 const fillRegistration = async (page: Page, username: string, reason: string): Promise<void> => {
-  await page.getByRole('tab', { name: '注册' }).click()
+  await page.getByRole('button', { name: '注册账号' }).click()
   await page.getByLabel('用户名').fill(username)
   await page.getByLabel('密码', { exact: true }).fill(LEARNER_PASSWORD)
   await page.getByLabel('确认密码').fill(LEARNER_PASSWORD)
@@ -42,7 +42,6 @@ const fillRegistration = async (page: Page, username: string, reason: string): P
 
 const loginInUi = async (page: Page, username: string, password = LEARNER_PASSWORD): Promise<void> => {
   await page.goto('/#/auth')
-  await page.getByRole('tab', { name: '登录' }).click()
   await page.getByLabel('用户名').fill(username)
   await page.getByLabel('密码', { exact: true }).fill(password)
   await page.getByRole('button', { name: '登录' }).click()
@@ -154,7 +153,6 @@ test('registration approval and first login reaches the learning path', async ({
   await approve(learner.id)
 
   await page.getByRole('button', { name: '退出登录', exact: true }).click()
-  await page.getByRole('tab', { name: '登录' }).click()
   await expect(page.getByRole('heading', { name: '登录 SQL 搭子' })).toBeVisible()
   await loginInUi(page, learner.username)
   await expect(page.getByRole('heading', { name: '学习路径' })).toBeVisible()

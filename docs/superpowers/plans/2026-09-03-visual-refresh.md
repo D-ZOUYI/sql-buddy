@@ -23,7 +23,7 @@ Baseline: 143 Vitest tests pass. Do not change course, composer, validator, prog
 
 ## Task 1: Regression-first visual implementation
 
-- [ ] **Write computed-style browser tests and include them in both projects.**
+- [x] **Write computed-style browser tests and include them in both projects.**
 
 Use `testMatch: /(?:learning-flow|visual-refresh)\.spec\.ts/` for desktop and `testMatch: /(?:mobile-flow|visual-refresh)\.spec\.ts/` for mobile.
 
@@ -40,9 +40,11 @@ await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(247, 248, 
 
 On `/#/exercise/filtering/filter-1`, assert the SELECT button remains monospace, check-answer is cobalt `rgb(47, 111, 237)` with a non-none bottom shadow, and Chinese paragraph line-height is at least 27px. Across learn/practice/mistakes/stats/exercise assert no document-level horizontal overflow at both project viewports. Retain existing contrast and 44px checks.
 
-- [ ] **Run red baseline:** `npx playwright test e2e/visual-refresh.spec.ts`; expect failures for old palette and `.font-mono` question links.
+- [x] **Run red baseline:** `npx playwright test e2e/visual-refresh.spec.ts`; expect failures for old palette and `.font-mono` question links.
 
-- [ ] **Replace color/typography tokens with approved semantic values.**
+Red baseline confirmed on desktop and mobile: Chinese lesson titles used the monospace class, the palette was still violet, the main action lacked a bottom shadow, and question paragraph line-height was too tight. Additional coverage checks 44×44 targets, stable pressed height, populated review lists, and disabled completed-state actions.
+
+- [x] **Replace color/typography tokens with approved semantic values.**
 
 ```css
 --canvas: #f7f8fc;
@@ -66,7 +68,7 @@ On `/#/exercise/filtering/filter-1`, assert the SELECT button remains monospace,
 
 Remove obsolete violet/cyan variables and update their references to semantic brand/mint values. Keep distinct readable success/warning/danger text and surface tokens; keep SQL workbench dark with readable mint labels. Use mint/blue for the existing original database buddy, no new artwork or font download.
 
-- [ ] **Apply the type hierarchy in the existing stylesheet.**
+- [x] **Apply the type hierarchy in the existing stylesheet.**
 
 ```css
 body { font-family: var(--font-body); font-size: 16px; line-height: 1.7; color: var(--body); }
@@ -81,7 +83,7 @@ h1 { font-size: clamp(1.85rem, 3vw, 2.65rem); font-weight: 800; letter-spacing: 
 
 Remove `font-mono` from Chinese question links in LearnPage/PracticePage. All page labels/auxiliary text remain at least 13px. Keep mono only for real SQL/field/table/numeric utility content. Restyle practice and mistake question rows with generous hit areas and subtle neutral surfaces; use blue only on hover/focus. Preserve text and semantic landmarks.
 
-- [ ] **Unify tactile controls without layout shift.**
+- [x] **Unify tactile controls without layout shift.**
 
 ```css
 .pressable-button, .exercise-actions__check {
@@ -97,8 +99,8 @@ Remove `font-mono` from Chinese question links in LearnPage/PracticePage. All pa
 
 Secondary/cancel/hint/reset-trigger controls use white surfaces and neutral text/edges. Keep destructive confirmation clearly red. Positive handoff links may use mint surface and dark mint text. Apply muted category tokens to SQL keycaps; use shadows instead of changing border width for press feedback. Scope hover/active selectors to enabled controls, respect aria-disabled links and reduced motion. Keep 44px control width/height, visible focus and mobile safe-area spacing.
 
-- [ ] **Run green checks:** `npx playwright test e2e/visual-refresh.spec.ts`, `npm test`, `npm run build`; expect all pass. Fix only observed issues within the scope.
-- [ ] **Self-review and commit implementation:** `git add src e2e/visual-refresh.spec.ts playwright.config.ts` then `git commit -m "style: refresh SQL learning with cobalt and mint"`.
+- [x] **Run green checks:** Initial visual regressions 8/8, unit tests 143/143, and production build passed. Independent contrast checks subsequently reproduced two borderline AA failures; these are tracked in Task 2.
+- [x] **Self-review and commit implementation:** Source-only implementation committed as `e99d31f` (`style: refresh SQL learning with cobalt and mint`). Root-owned regression tests and configuration will be committed after final review.
 
 ## Task 2: Independent review and visual QA
 

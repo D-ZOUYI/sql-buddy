@@ -13,6 +13,7 @@ import type {
 export interface ProgressActions {
   submit(questionId: string, correct: boolean): Promise<ProgressActionResult>
   hint(questionId: string): Promise<ProgressActionResult>
+  viewAnswer(questionId: string): Promise<ProgressActionResult>
   completeChallenge(chapterId: string): Promise<ProgressActionResult>
   purchaseFreeze(actionId: string): Promise<PurchaseActionResult>
   setLastRoute(route: string | null): Promise<ProgressActionResult>
@@ -173,6 +174,15 @@ export const ProgressProvider = ({ children, storage, resources, clock = default
   const completeChallenge = useCallback((chapterId: string) => runAction((state, today) =>
     finishChallenge(state, chapterId, today)), [runAction])
 
+  const viewAnswer = useCallback((questionId: string) => runAction((state, today) => {
+    // Re-check the latest snapshot inside the transaction: another device may
+    // have completed/mastered this question while its confirmation was open.
+    if (state.questions[questionId]?.completed) return { accepted: true, state, receipt: null }
+    const settled = settleAction(state, today)
+    if (!settled.accepted) return settled
+    return { accepted: true, state: recordHint(settled.state, questionId, today), receipt: null }
+  }), [runAction])
+
   const setLastRoute = useCallback((route: string | null) => runAction((state, today) => {
     const settled = settleAction(state, today)
     if (!settled.accepted) return settled
@@ -208,8 +218,8 @@ export const ProgressProvider = ({ children, storage, resources, clock = default
   }, [begin, coordinator, end, ensureWritable, publish])
 
   const actions = useMemo<ProgressActions>(() => ({
-    submit, hint, completeChallenge, purchaseFreeze, setLastRoute, settle,
-  }), [completeChallenge, hint, purchaseFreeze, setLastRoute, settle, submit])
+    submit, hint, viewAnswer, completeChallenge, purchaseFreeze, setLastRoute, settle,
+  }), [completeChallenge, hint, viewAnswer, purchaseFreeze, setLastRoute, settle, submit])
 
   const reset = useCallback(async () => {
     ensureWritable()

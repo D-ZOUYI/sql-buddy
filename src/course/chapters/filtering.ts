@@ -10,7 +10,7 @@ const employeeSchema = [{
 
 const questions: SqlQuestion[] = [
   {
-    id: 'filter-1', sourceReference: 'nowcoder-sql-1', title: '找出高薪员工',
+    id: 'filter-1', difficulty: 'intro', sourceReference: 'nowcoder-sql-1', title: '找出高薪员工',
     prompt: '人事想先联系月薪超过 8000 的员工。请从 employees 取出他们的姓名。',
     objective: '练习用 WHERE 按数值条件筛选记录。', schema: employeeSchema,
     tokens: [
@@ -31,7 +31,7 @@ const questions: SqlQuestion[] = [
     explanations: { select: 'SELECT 指定结果里只显示员工姓名。', from: 'FROM 指明数据来自 employees。', where: 'WHERE 在返回前保留薪资大于 8000 的行。' }, externalPracticeUrl: practiceUrl,
   },
   {
-    id: 'filter-2', sourceReference: 'nowcoder-sql-2', title: '按最新顺序查看已付款订单',
+    id: 'filter-2', difficulty: 'easy', sourceReference: 'nowcoder-sql-2', title: '按最新顺序查看已付款订单',
     prompt: '运营只需要已付款订单的编号，并希望最近创建的订单排在最前面。',
     objective: '组合等值过滤与降序排序。',
     schema: [{ name: 'orders', columns: ['order_id', 'status', 'created_at'], sampleRows: [['A102', 'paid', '2026-05-18'], ['A103', 'pending', '2026-05-19'], ['A104', 'paid', '2026-05-20']] }],
@@ -51,7 +51,7 @@ const questions: SqlQuestion[] = [
     explanations: { select: 'SELECT 只取订单编号。', from: 'FROM 读取订单表。', where: 'WHERE 仅保留 status 为 paid 的订单。', orderBy: 'ORDER BY created_at DESC 让较新的时间先出现。' }, externalPracticeUrl: practiceUrl,
   },
   {
-    id: 'filter-3', sourceReference: 'nowcoder-sql-3', title: '挑选三件平价商品',
+    id: 'filter-3', difficulty: 'medium', sourceReference: 'nowcoder-sql-3', title: '挑选三件平价商品',
     prompt: '从商品目录中找出价格不高于 100 的商品，并返回其中最便宜的三件名称。',
     objective: '练习范围筛选、升序排序和 LIMIT。',
     schema: [{ name: 'products', columns: ['product_name', 'price'], sampleRows: [['帆布包', '79'], ['保温杯', '99'], ['耳机', '299'], ['便签', '12']] }],

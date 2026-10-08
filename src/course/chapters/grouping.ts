@@ -4,7 +4,7 @@ const practiceUrl = 'https://www.nowcoder.com/exam/oj?page=1&tab=SQL%E7%AF%87&to
 
 const questions: SqlQuestion[] = [
   {
-    id: 'group-1', sourceReference: 'nowcoder-sql-4', title: '统计各部门人数',
+    id: 'group-1', difficulty: 'easy', sourceReference: 'nowcoder-sql-4', title: '统计各部门人数',
     prompt: '管理者需要一张部门人数概览：每个 department_id 及其对应的员工数量。', objective: '学习 COUNT(*) 与 GROUP BY 的配合。',
     schema: [{ name: 'employees', columns: ['id', 'department_id', 'employee_name'], sampleRows: [['1', '10', '沈月'], ['2', '10', '陈立'], ['3', '20', '方可']] }],
     tokens: [
@@ -21,7 +21,7 @@ const questions: SqlQuestion[] = [
     explanations: { select: 'SELECT 输出部门和每组的行数。', from: 'FROM 读取员工数据。', groupBy: 'GROUP BY department_id 把同部门员工归为一组。' }, externalPracticeUrl: practiceUrl,
   },
   {
-    id: 'group-2', sourceReference: 'nowcoder-sql-5', title: '筛出平均分优秀的类别',
+    id: 'group-2', difficulty: 'medium', sourceReference: 'nowcoder-sql-5', title: '筛出平均分优秀的类别',
     prompt: '考试数据按类别存放。请列出平均分高于 80 的类别及其平均分。', objective: '区分 GROUP BY 后的 HAVING 过滤。',
     schema: [{ name: 'exams', columns: ['category', 'score'], sampleRows: [['语文', '85'], ['语文', '78'], ['数学', '92'], ['数学', '89']] }],
     tokens: [
@@ -39,7 +39,7 @@ const questions: SqlQuestion[] = [
     explanations: { select: 'SELECT 展示类别及其平均分。', from: 'FROM 使用考试记录。', groupBy: 'GROUP BY category 让 AVG 按类别分别计算。', having: 'HAVING 过滤的是已汇总的分组，因此可比较 AVG(score)。' }, externalPracticeUrl: practiceUrl,
   },
   {
-    id: 'group-3', sourceReference: 'nowcoder-sql-6', title: '按月汇总销售额',
+    id: 'group-3', difficulty: 'hard', sourceReference: 'nowcoder-sql-6', title: '按月汇总销售额',
     prompt: '财务要按自然月份查看销售总额，结果需要从较早月份排到较晚月份。', objective: '练习分组汇总后的时间排序。',
     schema: [{ name: 'sales', columns: ['sale_month', 'amount'], sampleRows: [['2026-01', '120'], ['2026-01', '80'], ['2026-02', '150']] }],
     tokens: [

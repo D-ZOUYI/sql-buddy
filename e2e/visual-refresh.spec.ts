@@ -1,0 +1,108 @@
+import { expect, test } from '@playwright/test'
+
+test('Chinese lesson titles use readable body typography and the selected palette', async ({ page }) => {
+  await page.goto('/#/practice')
+  const lesson = page.getByRole('link', { name: '找出高薪员工', exact: true })
+  await expect.soft(lesson).not.toHaveClass(/font-mono/)
+  await expect.soft(lesson).toHaveCSS('font-family', /Microsoft YaHei UI/)
+  await expect.soft(lesson).toHaveCSS('color', 'rgb(53, 64, 82)')
+  await expect.soft(page.locator('body')).toHaveCSS('font-size', '16px')
+  await expect.soft(page.locator('body')).toHaveCSS('background-color', 'rgb(247, 248, 252)')
+})
+
+test('SQL stays monospace while the main action uses a tactile cobalt surface', async ({ page }) => {
+  await page.goto('/#/exercise/filtering/filter-1')
+  await expect.soft(page.getByRole('button', { name: '添加 SELECT', exact: true })).toHaveCSS('font-family', /monospace/)
+  const check = page.getByRole('button', { name: '检查答案', exact: true })
+  await expect.soft(check).toHaveCSS('background-color', 'rgb(47, 111, 237)')
+  await expect.soft(check).not.toHaveCSS('box-shadow', 'none')
+  const paragraph = page.getByText('人事想先联系月薪超过 8000 的员工。请从 employees 取出他们的姓名。', { exact: true })
+  const typography = await paragraph.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return { size: parseFloat(style.fontSize), line: parseFloat(style.lineHeight) }
+  })
+  expect.soft(typography.size).toBeGreaterThanOrEqual(16)
+  expect.soft(typography.line).toBeGreaterThanOrEqual(27)
+  const height = (await check.boundingBox())!.height
+  await check.hover()
+  await expect(check).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, -2)')
+  await page.mouse.down()
+  await expect(check).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 3)')
+  expect((await check.boundingBox())!.height).toBeCloseTo(height, 1)
+  await page.mouse.up()
+})
+
+test('all learning surfaces fit their viewport', async ({ page }, testInfo) => {
+  const routes = ['learn', 'practice', 'mistakes', 'stats', 'exercise/filtering/filter-1']
+  for (const route of routes) {
+    await page.goto(`/#/${route}`)
+    await expect(page.locator('main')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
+    const undersizedTargets = await page.locator('a, button').evaluateAll((elements) => elements.flatMap((element) => {
+      const rect = element.getBoundingClientRect()
+      return rect.width > 0 && rect.height > 0 && (rect.width < 43.9 || rect.height < 43.9)
+        ? [{ label: element.textContent?.trim(), width: rect.width, height: rect.height }]
+        : []
+    }))
+    expect(undersizedTargets, route).toEqual([])
+    if (route.startsWith('exercise/')) {
+      for (const label of ['SELECT', 'employee_name', 'FROM']) {
+        await page.getByRole('button', { name: `添加 ${label}`, exact: true }).click()
+      }
+    }
+    await page.screenshot({ path: testInfo.outputPath(`${route.replaceAll('/', '-')}.png`), fullPage: true, animations: 'disabled' })
+  }
+})
+
+test('review and completed states retain readable titles and stable disabled actions', async ({ page }, testInfo) => {
+  await page.goto('/#/exercise/filtering/filter-1')
+  await page.getByRole('button', { name: '检查答案', exact: true }).click()
+  await page.screenshot({ path: testInfo.outputPath('incorrect-feedback.png'), fullPage: true, animations: 'disabled' })
+  await page.goto('/#/mistakes')
+  const lesson = page.getByRole('link', { name: '找出高薪员工', exact: true })
+  await expect(lesson).toHaveCSS('font-family', /Microsoft YaHei UI/)
+  await expect(lesson).toHaveCSS('color', 'rgb(53, 64, 82)')
+  await page.screenshot({ path: testInfo.outputPath('pending-review.png'), fullPage: true, animations: 'disabled' })
+  await lesson.click()
+  for (const label of ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000']) {
+    await page.getByRole('button', { name: `添加 ${label}`, exact: true }).click()
+  }
+  const check = page.getByRole('button', { name: '检查答案', exact: true })
+  await check.click()
+  await expect(page.getByText('完成！本次获得 10 XP。')).toBeVisible()
+  await expect(check).toBeDisabled()
+  await check.hover()
+  await page.mouse.down()
+  await expect(check).toHaveCSS('transform', 'none')
+  await page.mouse.up()
+  await page.screenshot({ path: testInfo.outputPath('completed-exercise.png'), fullPage: true, animations: 'disabled' })
+})
+
+test('small text on mint and muted surfaces meets AA contrast', async ({ page }) => {
+  const surfaces = [
+    { route: 'learn', selector: '[data-chapter-state="locked"] p, [data-chapter-state="locked"] .progress-bar__label' },
+    { route: 'mistakes', selector: '.empty-state .pressable-button' },
+    { route: 'exercise/filtering/filter-1', selector: '.sql-token[data-token-kind="field"]' },
+  ]
+  for (const { route, selector } of surfaces) {
+    await page.goto(`/#/${route}`)
+    const contrasts = await page.locator(selector).evaluateAll((elements) => elements.map((element) => {
+      const rgb = (value: string) => value.match(/[\d.]+/g)!.slice(0, 3).map(Number)
+      const luminance = (color: number[]) => color.map((channel) => channel / 255)
+        .map((channel) => channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4)
+        .reduce((sum, channel, index) => sum + channel * [.2126, .7152, .0722][index], 0)
+      let ancestor: Element | null = element
+      let background = 'rgb(255, 255, 255)'
+      while (ancestor) {
+        const candidate = getComputedStyle(ancestor).backgroundColor
+        if (candidate !== 'rgba(0, 0, 0, 0)') { background = candidate; break }
+        ancestor = ancestor.parentElement
+      }
+      const foreground = getComputedStyle(element).color
+      const [light, dark] = [luminance(rgb(foreground)), luminance(rgb(background))].sort((a, b) => b - a)
+      return { text: element.textContent, ratio: (light + .05) / (dark + .05) }
+    }))
+    expect(contrasts.length, selector).toBeGreaterThan(0)
+    for (const { text, ratio } of contrasts) expect.soft(ratio, `${route}: ${text}`).toBeGreaterThanOrEqual(4.5)
+  }
+})

@@ -1,5 +1,6 @@
 export type ClauseKind = 'select' | 'from' | 'join' | 'where' | 'groupBy' | 'having' | 'orderBy' | 'limit'
 export type TokenKind = 'keyword' | 'field' | 'operator' | 'literal' | 'semantic'
+export type QuestionDifficulty = 'intro' | 'easy' | 'medium' | 'hard' | 'expert'
 
 export interface SqlTokenDefinition {
   id: string
@@ -17,6 +18,7 @@ export interface ClausePattern {
 
 export interface SqlQuestion {
   id: string
+  difficulty: QuestionDifficulty
   sourceReference: string
   title: string
   prompt: string

@@ -4,7 +4,7 @@ const practiceUrl = 'https://www.nowcoder.com/exam/oj?page=1&tab=SQL%E7%AF%87&to
 
 const questions: SqlQuestion[] = [
   {
-    id: 'subquery-1', sourceReference: 'nowcoder-sql-10', title: '寻找高于公司平均薪资的员工',
+    id: 'subquery-1', difficulty: 'medium', sourceReference: 'nowcoder-sql-10', title: '寻找高于公司平均薪资的员工',
     prompt: '请返回薪资高于全公司平均薪资的员工姓名。', objective: '使用返回单个值的聚合子查询作为比较基准。',
     schema: [{ name: 'employees', columns: ['employee_name', 'salary'], sampleRows: [['赵一', '7000'], ['吴双', '9000'], ['唐禾', '11000']] }],
     tokens: [
@@ -20,7 +20,7 @@ const questions: SqlQuestion[] = [
     explanations: { select: 'SELECT 只展示符合条件的姓名。', from: 'FROM 的外层查询遍历员工。', where: 'WHERE 把每位员工的 salary 与子查询算出的 AVG(salary) 比较。' }, externalPracticeUrl: practiceUrl,
   },
   {
-    id: 'subquery-2', sourceReference: 'nowcoder-sql-11', title: '找出下过单的用户',
+    id: 'subquery-2', difficulty: 'easy', sourceReference: 'nowcoder-sql-11', title: '找出下过单的用户',
     prompt: '用户表包含所有注册用户。请返回至少在 orders 中出现过一次的用户姓名。', objective: '学习 IN 与单列子查询的成员匹配。',
     schema: [
       { name: 'users', columns: ['id', 'name'], sampleRows: [['1', '宋青'], ['2', '姜宁'], ['3', '白露']] },
@@ -39,7 +39,7 @@ const questions: SqlQuestion[] = [
     explanations: { select: 'SELECT 输出用户姓名。', from: 'FROM 从完整的用户清单开始。', where: 'WHERE id IN (...) 保留 id 出现在订单 user_id 集合中的用户。' }, externalPracticeUrl: practiceUrl,
   },
   {
-    id: 'subquery-3', sourceReference: 'nowcoder-sql-12', title: '找出每个部门的最高薪员工',
+    id: 'subquery-3', difficulty: 'hard', sourceReference: 'nowcoder-sql-12', title: '找出每个部门的最高薪员工',
     prompt: '请返回每个部门中薪资最高的员工姓名。子查询需要根据外层当前员工所在部门计算该部门最高薪资。', objective: '认识与外层行有关的相关子查询。',
     schema: [{ name: 'employees', columns: ['employee_name', 'salary', 'department_id'], sampleRows: [['林原', '9000', '10'], ['程真', '12000', '10'], ['洛书', '9500', '20'], ['江晚', '8800', '20']] }],
     tokens: [

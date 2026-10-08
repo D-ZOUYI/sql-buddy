@@ -263,7 +263,7 @@ describe('validateAnswer', () => {
     const select = (id: string): SqlTokenDefinition => ({ id, label: id, kind: 'keyword', startsClause: 'select' })
     const field = (id: string): SqlTokenDefinition => ({ id, label: id, kind: 'field' })
     const fixture: SqlQuestion = {
-      id: 'explicit-tie', sourceReference: 'test', title: 'explicit tie', prompt: '', objective: '', schema: [],
+      id: 'explicit-tie', difficulty: 'easy', sourceReference: 'test', title: 'explicit tie', prompt: '', objective: '', schema: [],
       tokens: [select('select-keyword'), field('first-field'), field('second-field'), field('third-field')],
       acceptedAnswers: [
         [{ kind: 'select', tokenIds: ['select-keyword', 'first-field'] }],
@@ -281,7 +281,7 @@ describe('validateAnswer', () => {
 
   it('normalizes multi-slot semantic values in definition order even when slot storage is reordered', () => {
     const fixture: SqlQuestion = {
-      id: 'multi-slot', sourceReference: 'test', title: 'multi slot', prompt: '', objective: '', schema: [],
+      id: 'multi-slot', difficulty: 'easy', sourceReference: 'test', title: 'multi slot', prompt: '', objective: '', schema: [],
       tokens: [
         { id: 'select-keyword', label: 'SELECT', kind: 'keyword', startsClause: 'select' },
         { id: 'between-slot', label: 'BETWEEN(□, □)', kind: 'semantic', slots: [{ id: 'field', accepts: ['field'] }, { id: 'value', accepts: ['literal'] }] },

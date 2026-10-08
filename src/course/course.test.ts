@@ -5,10 +5,11 @@ import type { CourseDefinition } from './types'
 const cloneCourse = (): CourseDefinition => structuredClone(course)
 
 describe('SQL course configuration', () => {
-  it('contains four chapters with three base questions each', () => {
-    expect(course.chapters).toHaveLength(4)
-    expect(course.chapters.flatMap((chapter) => chapter.questions)).toHaveLength(12)
-    expect(course.chapters.every((chapter) => chapter.questions.length === 3)).toBe(true)
+  it('keeps the twelve original lessons and adds twenty-four lessons in four advanced chapters', () => {
+    expect(course.chapters).toHaveLength(8)
+    expect(course.chapters.flatMap((chapter) => chapter.questions)).toHaveLength(36)
+    expect(course.chapters.slice(0, 4).every((chapter) => chapter.questions.length === 3)).toBe(true)
+    expect(course.chapters.slice(4).every((chapter) => chapter.questions.length === 6)).toBe(true)
     expect(validateCourse(course)).toEqual([])
   })
 

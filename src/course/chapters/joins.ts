@@ -4,7 +4,7 @@ const practiceUrl = 'https://www.nowcoder.com/exam/oj?page=1&tab=SQL%E7%AF%87&to
 
 const questions: SqlQuestion[] = [
   {
-    id: 'join-1', sourceReference: 'nowcoder-sql-7', title: '给订单补上客户姓名',
+    id: 'join-1', difficulty: 'easy', sourceReference: 'nowcoder-sql-7', title: '给订单补上客户姓名',
     prompt: '订单表只保存客户编号。请把每笔订单的金额和客户姓名一起展示。', objective: '掌握两表 INNER JOIN 的连接条件。',
     schema: [
       { name: 'customers', columns: ['id', 'name'], sampleRows: [['1', '安然'], ['2', '陆川']] },
@@ -22,7 +22,7 @@ const questions: SqlQuestion[] = [
     explanations: { select: 'SELECT 输出姓名和订单金额。', from: 'FROM 从客户表开始。', join: 'JOIN orders ON customers.id = orders.customer_id 把同一客户的记录配在一起。' }, externalPracticeUrl: practiceUrl,
   },
   {
-    id: 'join-2', sourceReference: 'nowcoder-sql-8', title: '保留没有员工的部门',
+    id: 'join-2', difficulty: 'medium', sourceReference: 'nowcoder-sql-8', title: '保留没有员工的部门',
     prompt: '部门清单不能漏项，即使该部门暂时没有员工，也要显示部门名和人数。', objective: '理解 LEFT JOIN 与 COUNT(关联表字段) 的组合。',
     schema: [
       { name: 'departments', columns: ['id', 'name'], sampleRows: [['10', '研发'], ['20', '设计'], ['30', '法务']] },
@@ -43,7 +43,7 @@ const questions: SqlQuestion[] = [
     explanations: { select: 'SELECT 显示部门名及匹配到的员工数。', from: 'FROM 先选择必须完整保留的 departments。', join: 'LEFT JOIN 会保留没有对应员工的部门。', groupBy: 'GROUP BY departments.name 使每个部门得到单独的计数。' }, externalPracticeUrl: practiceUrl,
   },
   {
-    id: 'join-3', sourceReference: 'nowcoder-sql-9', title: '查看成功支付的客户订单',
+    id: 'join-3', difficulty: 'hard', sourceReference: 'nowcoder-sql-9', title: '查看成功支付的客户订单',
     prompt: '请找出支付状态为 paid 的交易，展示对应客户姓名和支付金额。', objective: '练习连续 JOIN 后按第三张表条件过滤。',
     schema: [
       { name: 'customers', columns: ['id', 'name'], sampleRows: [['1', '许澄'], ['2', '顾川']] },

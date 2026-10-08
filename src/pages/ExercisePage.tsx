@@ -14,6 +14,9 @@ import { DatabaseBuddy } from '../ui/DatabaseBuddy'
 import { RewardCelebration } from '../ui/RewardCelebration'
 import { shuffleWithSeed } from '../exercise/challenge'
 import type { RewardReceipt } from '../progress/growth/types'
+import { canViewReferenceAnswer } from '../course/difficulty'
+import { ReferenceAnswer } from '../exercise/ReferenceAnswer'
+import { DifficultyBadge } from '../ui/DifficultyBadge'
 
 export type ExercisePhase = 'building' | 'incorrect' | 'correct'
 
@@ -115,13 +118,14 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
   const challengeHandoffReady = phase === 'correct' && !submitting && !persistencePending
   return <section className="exercise-shell" data-page="exercise" data-mode={mode} data-phase={phase}>
     <header className="exercise-shell__header"><a href="#/learn"><AppIcon name="arrow-left" />退出练习</a>{challenge ? <p>章节挑战：完成后解锁下一章。</p> : <p>练习进度：{state.questions[question.id]?.attempts ?? 0} 次检查</p>}</header>
-    <div className="exercise-shell__workspace"><section className="question-panel"><p className="page-kicker">QUERY PIPELINE</p><h1>{challenge ? `章节挑战：${question.title.replace(/^章节挑战：/, '')}` : question.title}</h1><p>{question.prompt}</p><p>目标：{question.objective}</p>
+    <div className="exercise-shell__workspace"><section className="question-panel"><div className="question-panel__meta"><p className="page-kicker">QUERY PIPELINE</p><DifficultyBadge difficulty={question.difficulty} /></div><h1>{challenge ? `章节挑战：${question.title.replace(/^章节挑战：/, '')}` : question.title}</h1><p>{question.prompt}</p><p>目标：{question.objective}</p>
       <h2>数据表</h2>{question.schema.map((table) => <div className="schema-scroll" role="region" aria-label={`${table.name} 数据表，可横向滚动`} key={table.name}><table><caption>{table.name}</caption><thead><tr>{table.columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead><tbody>{table.sampleRows.map((row, index) => <tr key={index}>{row.map((value, cell) => <td key={cell}>{value}</td>)}</tr>)}</tbody></table></div>)}</section>
     <div className="exercise-shell__composer"><ClauseBoard answer={answer} disabled={frozen} feedback={feedback} selectedSlot={selectedSlot} onSelectSlot={(slot) => setSelectedSlot({ placementId: slot.semanticPlacementId, slotId: slot.slot.id, accepts: slot.slot.accepts })} onMove={(id, direction) => !frozen && setAnswer(movePlacement(answer, id, direction))} onRemove={(id) => { if (!frozen) { setAnswer(removePlacement(answer, id)); if (selectedSlot?.placementId === id) setSelectedSlot(null) } }} />
     {selectedSlot && !frozen && <button className="slot-cancel" type="button" onClick={() => setSelectedSlot(null)}>取消填充槽位</button>}
     <TokenBank tokens={visibleTokens} mode={mode} disabled={frozen} acceptedKinds={selectedSlot?.accepts ?? null} onAdd={add} /></div></div>
     <section className="exercise-actions">{!challenge && <><button type="button" disabled={frozen || hintCount >= question.hints.length} onClick={() => { void revealHint() }}><AppIcon name="hint" />提示</button>{hintCount > 0 && <ol>{question.hints.slice(0, hintCount).map((hint, index) => <li key={index}>{hint}</li>)}</ol>}</>}<button className="exercise-actions__check" type="button" disabled={frozen} onClick={() => { void submit() }}><AppIcon name="check" />{submitting ? '正在保存…' : '检查答案'}</button></section>
     <FeedbackPanel result={feedback} />
+    {!challenge && canViewReferenceAnswer(question) && <ReferenceAnswer question={question} completed={state.questions[question.id]?.completed === true} readOnly={readOnly} busy={submitting || persistencePending} onReveal={async () => state.questions[question.id]?.completed === true || (await actions.viewAnswer(question.id)).accepted} />}
     {saveError !== null && <p role="alert">{saveError}</p>}
     {clockWarning && <p role="alert">系统日期早于最近学习记录，请校准日期后重试。</p>}
     {submitting && feedback?.correct && <section role="status" aria-live="polite"><p>答案正确，正在保存奖励…</p></section>}

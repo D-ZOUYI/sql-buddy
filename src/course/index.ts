@@ -2,7 +2,12 @@ import { filteringChapter } from './chapters/filtering'
 import { groupingChapter } from './chapters/grouping'
 import { joinsChapter } from './chapters/joins'
 import { subqueriesChapter } from './chapters/subqueries'
+import { advancedFilteringChapter } from './chapters/advanced/filtering'
+import { advancedGroupingChapter } from './chapters/advanced/grouping'
+import { advancedJoinsChapter } from './chapters/advanced/joins'
+import { advancedSubqueriesChapter } from './chapters/advanced/subqueries'
 import { validateCourse } from './validate-course'
+import { orderChapterByDifficulty } from './difficulty'
 import type { CourseDefinition } from './types'
 
 const deepFreeze = <Value>(value: Value): Value => {
@@ -17,8 +22,11 @@ const deepFreeze = <Value>(value: Value): Value => {
 
 export const course: CourseDefinition = deepFreeze({
   version: 1,
-  chapters: [filteringChapter, groupingChapter, joinsChapter, subqueriesChapter],
+  chapters: [
+    filteringChapter, groupingChapter, joinsChapter, subqueriesChapter,
+    advancedFilteringChapter, advancedGroupingChapter, advancedJoinsChapter, advancedSubqueriesChapter,
+  ].map(orderChapterByDifficulty),
 })
 
 export { validateCourse }
-export type { ClauseKind, ClausePattern, CourseChapter, CourseDefinition, SqlQuestion, SqlTokenDefinition, TokenKind } from './types'
+export type { ClauseKind, ClausePattern, CourseChapter, CourseDefinition, QuestionDifficulty, SqlQuestion, SqlTokenDefinition, TokenKind } from './types'

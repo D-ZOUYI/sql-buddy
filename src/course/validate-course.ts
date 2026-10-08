@@ -1,4 +1,5 @@
 import type { ClauseKind, CourseDefinition, SqlQuestion } from './types'
+import { difficultyRank, isQuestionDifficulty } from './difficulty'
 
 const questionContext = (chapterId: string, question: SqlQuestion) => `chapter "${chapterId}", question "${question.id}"`
 const clauseOrder: Record<ClauseKind, number> = {
@@ -23,8 +24,16 @@ export const validateCourse = (course: CourseDefinition): string[] => {
     }
     chapterIds.add(chapter.id)
 
+    let previousDifficulty = -1
     for (const question of chapter.questions) {
       const context = questionContext(chapter.id, question)
+      if (!isQuestionDifficulty(question.difficulty)) {
+        errors.push(`Invalid or missing difficulty in ${context}.`)
+      } else {
+        const rank = difficultyRank(question.difficulty)
+        if (rank < previousDifficulty) errors.push(`Invalid difficulty order in chapter "${chapter.id}": ${question.id} must not follow a harder lesson.`)
+        previousDifficulty = rank
+      }
       const tokensById = new Map(question.tokens.map((token) => [token.id, token]))
       const acceptedTokenIds = new Set(question.acceptedAnswers.flatMap((answer) => answer.flatMap((clause) => clause.tokenIds)))
       if (questionIds.has(question.id)) {
