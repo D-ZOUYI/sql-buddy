@@ -177,7 +177,7 @@ await expect(page.getByRole('heading', { name: '筛选符合条件的员工', ex
 - [x] **1. 更新 README。** 新增“查询过程演示”小节，列出三题；解释答对且保存后、离线完成记录可读、参考答案不会解锁、预置数据非实时执行以及不增加奖励。
 - [x] **2. 运行全量测试和构建。** Run: `npm test`、`npm run build`、`npm run e2e`。预期全部通过（现有明确桌面 skip 保留）；有失败先定位原因，不带失败宣称完成。
 - [x] **3. 对照设计逐项内联审查。** 检查数据与参考 SQL 一致、保存后开放、只读可读、不修改进度、键盘/移动端、失败配置及 reduced motion。运行 `git diff --check`，核对原数据库大小/最后修改时间，恢复开发服务并检查 /api/health 和页面 HTTP 200。
-- [ ] **4. 记录验证结果并提交指定源文件和文档。** 不提交数据库、凭据、node_modules、dist、截图或 test-results；用 `feat: add saved-lesson query demos` 等聚焦提交。保留开发分支，不自行推送、合并、删除 worktree。
+- [x] **4. 记录验证结果并提交指定源文件和文档。** 不提交数据库、凭据、node_modules、dist、截图或 test-results；用 `feat: add saved-lesson query demos` 等聚焦提交。保留开发分支，不自行推送、合并、删除 worktree。
 
 ## 实现补充与验证记录
 
@@ -189,3 +189,4 @@ await expect(page.getByRole('heading', { name: '筛选符合条件的员工', ex
 - 演示只接收题目和已持久化完成标记，不调用进度操作；账号协议、SQLite 模式、课程 ID 与奖励算法没有改动。运行时没有新增 SQL 执行器或依赖。
 - git diff --check 通过。测试仅重新初始化专用测试数据库；原 data/sql-buddy.sqlite 仍为 57344 字节，最后写入时间 2026-09-29 15:33:03。
 - 已恢复原数据库的开发服务：http://127.0.0.1:5173/，页面 HTTP 200，/api/health 返回 ok:true。保留开发分支和工作区，未推送或合并。
+- 实现提交：`da4f9cf feat: add saved-lesson query demos`；13 个指定源文件/测试/文档，未包含数据库、凭据或生成文件。
