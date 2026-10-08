@@ -23,6 +23,8 @@ export const validEntry = (entry: LedgerEntry): boolean => {
     }
     case 'daily':
       return entry.key === `daily:${entry.date}` && entry.xp === 0 && entry.gems === 10 && entry.freezes === 0
+    case 'quest':
+      return entry.key === `quest:${entry.date}` && entry.xp === 0 && entry.gems === 5 && entry.freezes === 0
     case 'milestone':
       return typeof entry.cycleId === 'string' && /^(cycle|legacy):\d{4}-\d{2}-\d{2}$/.test(entry.cycleId)
         && isDate(entry.cycleId.slice(entry.cycleId.indexOf(':') + 1))

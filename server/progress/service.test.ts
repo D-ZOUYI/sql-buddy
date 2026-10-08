@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { createInitialProgress, recordSubmission } from '../../src/progress/rules'
 import type { ProgressState } from '../../src/progress/types'
+import { claimDailyQuests } from '../../src/progress/quests/daily-quests'
 import { createProgressService, ProgressDomainError, type ProgressServiceDependencies } from './service'
 import type { ProgressRepository } from '../db/progress'
 import { createTestApp } from '../test/create-test-app'
@@ -19,6 +20,41 @@ const approvedUser = async () => {
 }
 
 describe('progress service', () => {
+  it('persists and reloads one proven daily task reward without changing schema version', async () => {
+    const { fixture, seeded } = await approvedUser()
+    const initial = fixture.progress.load(seeded.user.id)
+    let state = initial.state
+    for (const questionId of ['filter-1', 'filter-2']) state = recordSubmission(state, { questionId, correct: true, localDate: '2026-09-28' })
+    const learned = fixture.progress.save(seeded.user.id, initial.revision, state)
+    const reward = claimDailyQuests(learned.state, '2026-09-28')
+    const saved = fixture.progress.save(seeded.user.id, learned.revision, reward.state)
+    expect(saved.state.version).toBe(2)
+    expect(saved.state.gems).toBe(15)
+    expect(saved.state.xp).toBe(30)
+    expect(fixture.progress.load(seeded.user.id)).toEqual(saved)
+    expect(claimDailyQuests(saved.state, '2026-09-28').reason).toBe('already-claimed')
+    expect(() => fixture.progress.save(seeded.user.id, learned.revision, reward.state)).toThrowError(expect.objectContaining({ code: 'progress_conflict' }))
+  })
+
+  it('rejects balanced task rewards that lack two distinct correct question records', async () => {
+    const { fixture, seeded } = await approvedUser()
+    const initial = fixture.progress.load(seeded.user.id)
+    const key = 'quest:2026-09-28'
+    const candidate = { ...initial.state, gems: 5, ledger: { ...initial.state.ledger, [key]: { key, kind: 'quest', date: '2026-09-28', xp: 0, gems: 5, freezes: 0 } } }
+    expect(() => fixture.progress.save(seeded.user.id, 0, candidate)).toThrowError(expect.objectContaining({ code: 'invalid_progress_state' }))
+    expect(fixture.progress.load(seeded.user.id)).toEqual(initial)
+  })
+
+  it('rejects altered task prices without corrupting an existing successful snapshot', async () => {
+    const { fixture, seeded } = await approvedUser()
+    const initial = fixture.progress.load(seeded.user.id)
+    let state = initial.state
+    for (const questionId of ['filter-1', 'filter-2']) state = recordSubmission(state, { questionId, correct: true, localDate: '2026-09-28' })
+    state = claimDailyQuests(state, '2026-09-28').state
+    const key = 'quest:2026-09-28'
+    expect(() => fixture.progress.save(seeded.user.id, 0, { ...state, gems: state.gems + 5, ledger: { ...state.ledger, [key]: { ...state.ledger[key], gems: 10 } } })).toThrowError(expect.objectContaining({ code: 'invalid_progress_state' }))
+    expect(fixture.progress.load(seeded.user.id)).toEqual(initial)
+  })
   it('lazily creates one Beijing-dated initial snapshot and converges concurrent loads', async () => {
     const { fixture, seeded } = await approvedUser()
 

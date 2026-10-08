@@ -7,6 +7,7 @@ import { ProgressBar } from '../ui/ProgressBar'
 import { TodayLearningCard } from '../ui/TodayLearningCard'
 import { DifficultyBadge } from '../ui/DifficultyBadge'
 import { SmartReviewSummary } from '../ui/SmartReview'
+import { DailyQuests } from '../ui/DailyQuests'
 
 export const LearnPage = () => {
   const { state } = useProgress()
@@ -19,6 +20,7 @@ export const LearnPage = () => {
     <p className="page-kicker">QUERY PIPELINE</p><h1 id="learn-title">学习路径</h1>
     <p className="difficulty-guide">每章由易到难，同级题按知识点逐步练习。中等及以上普通题可查看参考答案。</p>
     <TodayLearningCard state={state} practiceHref={dailyHref} />
+    <DailyQuests />
     <SmartReviewSummary />
     {!next && <p role="status">当前已解锁内容全部完成；可继续复习，或完成章节挑战解锁新内容。</p>}
     <ol className="learning-path__chapters">

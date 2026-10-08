@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appendEntry, assertBalances, totals } from './ledger'
+import { appendEntry, assertBalances, totals, validEntry } from './ledger'
 import type { GrowthState, LedgerEntry } from './types'
 
 const empty = (): GrowthState => ({
@@ -12,6 +12,16 @@ const welcome: LedgerEntry = {
 }
 
 describe('growth ledger', () => {
+  it('recognizes only a fixed, date-keyed 5-gem daily quest bonus', () => {
+    const quest = { key: 'quest:2026-09-03', kind: 'quest', date: '2026-09-03', xp: 0, gems: 5, freezes: 0 } as LedgerEntry
+    expect(validEntry(quest)).toBe(true)
+    const claimed = appendEntry(empty(), quest)
+    expect(claimed.gems).toBe(5)
+    expect(appendEntry(claimed, quest)).toBe(claimed)
+    for (const invalid of [{ gems: 10 }, { xp: 5 }, { freezes: 1 }, { key: 'quest:2026-09-04' }, { subject: { kind: 'lesson', id: 'filter-1' } }]) {
+      expect(validEntry({ ...quest, ...invalid } as LedgerEntry)).toBe(false)
+    }
+  })
   it('adds one welcome gift and retains the legacy XP baseline', () => {
     const before = empty()
     const after = appendEntry(before, welcome)

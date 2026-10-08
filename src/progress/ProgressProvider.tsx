@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { beijingDate, millisecondsToMidnight } from './growth/dates'
 import { purchaseFreeze as exchangeFreeze } from './growth/shop'
 import { settleStreak } from './growth/streak'
+import { claimDailyQuests as claimQuestBonus, type DailyQuestClaimResult } from './quests/daily-quests'
 import { finishChallenge, recordHint, submitProgress } from './rules'
 import { PROGRESS_STORAGE_KEY, createProgressStorage } from './storage'
 import { createProgressCoordinator, type LockLike, type ProgressCoordinator } from './transactions'
@@ -16,6 +17,7 @@ export interface ProgressActions {
   viewAnswer(questionId: string): Promise<ProgressActionResult>
   completeChallenge(chapterId: string): Promise<ProgressActionResult>
   purchaseFreeze(actionId: string): Promise<PurchaseActionResult>
+  claimDailyQuests(): Promise<DailyQuestClaimResult>
   setLastRoute(route: string | null): Promise<ProgressActionResult>
   settle(): Promise<ProgressActionResult>
 }
@@ -217,9 +219,32 @@ export const ProgressProvider = ({ children, storage, resources, clock = default
     }
   }, [begin, coordinator, end, ensureWritable, publish])
 
+  const claimDailyQuests = useCallback(async (): Promise<DailyQuestClaimResult> => {
+    ensureWritable()
+    const today = beijingDate(clockRef.current())
+    begin()
+    try {
+      const outcome = await coordinator.run(today, (latest) => {
+        const result = claimQuestBonus(latest, today)
+        return { state: result.state, result }
+      })
+      publish(outcome)
+      if (mountedRef.current) {
+        setClockWarning(outcome.result.reason === 'clock-backward')
+        setActionError(null)
+      }
+      return { ...outcome.result, state: outcome.state }
+    } catch (error) {
+      if (mountedRef.current) setActionError(actionErrorCode(error))
+      throw error
+    } finally {
+      end()
+    }
+  }, [begin, coordinator, end, ensureWritable, publish])
+
   const actions = useMemo<ProgressActions>(() => ({
-    submit, hint, viewAnswer, completeChallenge, purchaseFreeze, setLastRoute, settle,
-  }), [completeChallenge, hint, viewAnswer, purchaseFreeze, setLastRoute, settle, submit])
+    submit, hint, viewAnswer, completeChallenge, purchaseFreeze, claimDailyQuests, setLastRoute, settle,
+  }), [claimDailyQuests, completeChallenge, hint, viewAnswer, purchaseFreeze, setLastRoute, settle, submit])
 
   const reset = useCallback(async () => {
     ensureWritable()

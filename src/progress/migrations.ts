@@ -2,6 +2,7 @@ import { course } from '../course'
 import { addDays, isDate } from './growth/dates'
 import { createGrowthState } from './growth/initial'
 import { assertBalances } from './growth/ledger'
+import { validDailyQuestClaims } from './quests/daily-quests'
 import type { ActivityDay, GrowthState, LedgerEntry } from './growth/types'
 import type { ChallengeProgress, LegacyProgressStateV1, MistakeProgress, ProgressState, QuestionProgress } from './types'
 
@@ -86,6 +87,7 @@ export const isProgressStateV2 = (value: unknown): value is ProgressState => rec
   && value.version === 2 && uint(value.revision)
   && (value.lastRoute === null || typeof value.lastRoute === 'string')
   && validLearningRecords(value) && validGrowthShape(value)
+  && validDailyQuestClaims(value as unknown as ProgressState)
 
 const repairUnscoredV1 = (legacy: Record<string, unknown>): LegacyProgressStateV1 | null => {
   if (legacy.version !== 1 || !record(legacy.questions) || !uint(legacy.xp)) return null

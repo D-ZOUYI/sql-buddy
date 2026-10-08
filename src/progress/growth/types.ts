@@ -2,7 +2,7 @@ export type LearningSubject =
   | { readonly kind: 'lesson'; readonly id: string }
   | { readonly kind: 'challenge'; readonly id: string }
 
-export type LedgerKind = 'first' | 'review' | 'daily' | 'milestone' | 'welcome' | 'freeze' | 'purchase'
+export type LedgerKind = 'first' | 'review' | 'daily' | 'milestone' | 'welcome' | 'freeze' | 'purchase' | 'quest'
 
 export interface LedgerEntry {
   readonly key: string
