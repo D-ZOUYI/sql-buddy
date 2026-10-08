@@ -17,6 +17,7 @@ import type { RewardReceipt } from '../progress/growth/types'
 import { canViewReferenceAnswer } from '../course/difficulty'
 import { ReferenceAnswer } from '../exercise/ReferenceAnswer'
 import { DifficultyBadge } from '../ui/DifficultyBadge'
+import { QueryDemo } from '../exercise/QueryDemo'
 
 export type ExercisePhase = 'building' | 'incorrect' | 'correct'
 
@@ -125,6 +126,7 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
     <TokenBank tokens={visibleTokens} mode={mode} disabled={frozen} acceptedKinds={selectedSlot?.accepts ?? null} onAdd={add} /></div></div>
     <section className="exercise-actions">{!challenge && <><button type="button" disabled={frozen || hintCount >= question.hints.length} onClick={() => { void revealHint() }}><AppIcon name="hint" />提示</button>{hintCount > 0 && <ol>{question.hints.slice(0, hintCount).map((hint, index) => <li key={index}>{hint}</li>)}</ol>}</>}<button className="exercise-actions__check" type="button" disabled={frozen} onClick={() => { void submit() }}><AppIcon name="check" />{submitting ? '正在保存…' : '检查答案'}</button></section>
     <FeedbackPanel result={feedback} />
+    {!challenge && <QueryDemo key={question.id} question={question} unlocked={persistent && state.questions[question.id]?.completed === true} />}
     {!challenge && canViewReferenceAnswer(question) && <ReferenceAnswer question={question} completed={state.questions[question.id]?.completed === true} readOnly={readOnly} busy={submitting || persistencePending} onReveal={async () => state.questions[question.id]?.completed === true || (await actions.viewAnswer(question.id)).accepted} />}
     {saveError !== null && <p role="alert">{saveError}</p>}
     {clockWarning && <p role="alert">系统日期早于最近学习记录，请校准日期后重试。</p>}
