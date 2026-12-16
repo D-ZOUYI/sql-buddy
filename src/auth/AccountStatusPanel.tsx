@@ -9,7 +9,7 @@ export interface AccountStatusPanelProps {
 const statusCopy = {
   pending: {
     heading: '账号正在审核',
-    message: '提交的申请正在等待管理员审核。审核通过后即可进入学习路径。',
+    message: '提交的申请正在等待管理员审核。你可以稍后回来刷新状态，通过后会自动打开学习路径。',
   },
   suspended: {
     heading: '账号已停用',
@@ -18,14 +18,17 @@ const statusCopy = {
 } as const
 
 export const AccountStatusPanel = ({ user }: AccountStatusPanelProps) => {
-  const { actions, pending, error } = useAuth()
+  const { state, actions, pending, error } = useAuth()
   const [reason, setReason] = useState(user.applicationReason)
   const [reasonError, setReasonError] = useState<string | null>(null)
+  const [checked, setChecked] = useState(false)
+  const offline = state.kind === 'authenticated' && state.offline
   const copy = user.status === 'pending' || user.status === 'suspended' ? statusCopy[user.status] : null
 
   useEffect(() => {
     setReason(user.applicationReason)
     setReasonError(null)
+    setChecked(false)
   }, [user.applicationReason, user.id, user.status])
 
   const submit = () => {
@@ -63,6 +66,15 @@ export const AccountStatusPanel = ({ user }: AccountStatusPanelProps) => {
       <button type="button" className="pressable-button" data-tone="primary" onClick={submit} disabled={pending}>重新提交申请</button>
     </>}
     {error !== null ? <p role="status" aria-live="polite" className="auth-form__server-error">{error}</p> : null}
-    <button type="button" className="pressable-button" onClick={() => { void actions.logout().catch(() => undefined) }} disabled={pending}>退出登录</button>
+    {user.status === 'pending' && checked && !pending && error === null && <p role="status">
+      {offline ? '暂时无法刷新审核状态，请检查网络后重试。' : '申请仍在审核中。'}
+    </p>}
+    <div className="auth-status-panel__actions">
+      {user.status === 'pending' && <button type="button" className="pressable-button" data-tone="primary" disabled={pending} onClick={() => {
+        setChecked(false)
+        void actions.refresh().then(() => setChecked(true)).catch(() => undefined)
+      }}>刷新审核状态</button>}
+      <button type="button" className="pressable-button" onClick={() => { void actions.logout().catch(() => undefined) }} disabled={pending}>退出登录</button>
+    </div>
   </section>
 }

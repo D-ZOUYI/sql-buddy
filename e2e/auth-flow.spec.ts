@@ -160,7 +160,10 @@ test('registration approval and first login reaches the learning path', async ({
 
 test('administrator can approve a pending learner from the review table', async ({ browser, page }, testInfo) => {
   await clearBrowserSession(page)
-  const learner = await registerThroughApi(page, testInfo)
+  const learner = await registerThroughUi(page, testInfo)
+  const refresh = page.getByRole('button', { name: '刷新审核状态', exact: true })
+  await refresh.click()
+  await expect(page.getByText('申请仍在审核中。')).toBeVisible()
   const adminContext = await browser.newContext({
     baseURL: ADMIN_ORIGIN,
     storageState: ADMIN_STATE_FILE,
@@ -178,13 +181,7 @@ test('administrator can approve a pending learner from the review table', async 
     await adminContext.close()
   }
 
-  const login = await page.request.post('/api/auth/login', {
-    headers: { origin: ADMIN_ORIGIN },
-    data: { username: learner.username, password: LEARNER_PASSWORD },
-  })
-  expect(login.ok()).toBe(true)
-  await page.reload()
-  await page.goto('/#/learn')
+  await refresh.click()
   await expect(page.getByRole('heading', { name: '学习路径' })).toBeVisible()
 })
 

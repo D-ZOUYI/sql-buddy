@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from 'react'
+import { useState, type KeyboardEvent, type Ref } from 'react'
 import { groupForDisplay } from '../composer/composer'
 import type { SemanticSlotState, SqlAnswer, TokenPlacement } from '../composer/types'
 import type { ClauseKind } from '../course'
@@ -18,6 +18,7 @@ export interface ClauseBoardProps {
   readonly disabled?: boolean
   readonly feedback: ValidationResult | null
   readonly selectedSlot: SlotSelection | null
+  readonly ref?: Ref<HTMLElement>
   readonly onMove: (placementId: string, direction: -1 | 1) => void
   readonly onRemove: (placementId: string) => void
   readonly onSelectSlot: (slot: SemanticSlotState) => void
@@ -26,18 +27,24 @@ export interface ClauseBoardProps {
 const statusFor = (actualGroupIndex: number, feedback: ValidationResult | null) =>
   feedback?.clauses.find((clause) => clause.actualGroupIndex === actualGroupIndex)?.status
 
-export const ClauseBoard = ({ answer, disabled = false, feedback, selectedSlot, onMove, onRemove, onSelectSlot }: ClauseBoardProps) => {
+export const ClauseBoard = ({ answer, disabled = false, feedback, selectedSlot, ref, onMove, onRemove, onSelectSlot }: ClauseBoardProps) => {
+  const [editingTokens, setEditingTokens] = useState(false)
   const slotsFor = (placement: TokenPlacement) => answer.semanticSlots.filter((slot) => slot.semanticPlacementId === placement.id)
   const handleKey = (event: KeyboardEvent<HTMLDivElement>, placement: TokenPlacement) => {
     if (disabled || !event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
     event.preventDefault()
     onMove(placement.id, event.key === 'ArrowLeft' ? -1 : 1)
   }
-  return <section className="clause-board" aria-label="答案编辑区" data-board-state={feedback ? 'checked' : 'building'}>
-    <h2>查询管线</h2>
+  return <section ref={ref} tabIndex={0} className="clause-board" aria-label="答案编辑区" data-board-state={feedback ? 'checked' : 'building'} data-editing-tokens={editingTokens && !disabled || undefined}>
+    <div className="clause-board__header">
+      <h2><span aria-hidden="true">&gt;_</span>查询管线</h2>
+      {!disabled && answer.placements.length > 0 && <button type="button" className="clause-board__edit" aria-pressed={editingTokens} onClick={() => setEditingTokens(!editingTokens)}>
+        编辑令牌
+      </button>}
+    </div>
     {groupForDisplay(answer).map((group, groupIndex) => {
       const status = statusFor(groupIndex, feedback)
-      return <section className="clause-board__group" key={`${group.kind}-${groupIndex}`} data-clause={group.kind} data-clause-status={status ?? 'building'} data-error-motion={status !== undefined && status !== 'correct' ? 'clause' : undefined}>
+      return <section tabIndex={-1} className="clause-board__group" key={`${group.kind}-${groupIndex}`} data-clause-index={groupIndex} data-clause={group.kind} data-clause-status={status ?? 'building'} data-error-motion={status !== undefined && status !== 'correct' ? 'clause' : undefined}>
         <h3>{labels[group.kind]} 子句</h3>{status && <p><AppIcon name={status === 'correct' ? 'check' : 'error'} />{' '}状态：{statusLabels[status]}</p>}
         {group.placements.map((placement) => {
           const position = answer.placements.findIndex((candidate) => candidate.id === placement.id)

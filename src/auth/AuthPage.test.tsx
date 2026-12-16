@@ -34,6 +34,20 @@ const renderAuthPage = (session: unknown, overrides: Partial<AuthApi> = {}) => {
 }
 
 describe('AuthPage', () => {
+  it('refreshes a pending application in place and reflects an approval', async () => {
+    const pendingSession = { user: { ...learner, status: 'pending' }, expiresAt: future }
+    const session = vi.fn().mockResolvedValue(pendingSession)
+    renderAuthPage(pendingSession, { session })
+    await screen.findByRole('heading', { name: '账号正在审核' })
+    await userEvent.click(screen.getByRole('button', { name: '刷新审核状态' }))
+    expect(await screen.findByText('申请仍在审核中。')).toBeInTheDocument()
+
+    session.mockResolvedValue({ user: learner, expiresAt: future })
+    await userEvent.click(screen.getByRole('button', { name: '刷新审核状态' }))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: '账号正在审核' })).not.toBeInTheDocument())
+    expect(session).toHaveBeenCalledTimes(3)
+  })
+
   it('keeps learning content unmounted while the initial account state is loading', () => {
     const session = new Promise<unknown>(() => undefined)
     renderAuthPage(undefined, { session: vi.fn().mockReturnValue(session) })

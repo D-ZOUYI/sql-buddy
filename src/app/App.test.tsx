@@ -97,7 +97,29 @@ describe('App', () => {
     expect(screen.queryAllByTestId('placed-token')).toHaveLength(0)
     expect(screen.queryByText(/完成！本次获得/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '添加 SELECT' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: '检查答案' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '检查答案' })).toBeDisabled()
+  })
+
+  it('returns to free practice and restores only the draft for the reopened question', async () => {
+    const user = userEvent.setup()
+    window.history.replaceState(null, '', '/#/practice')
+    renderApp()
+    await user.click(await screen.findByRole('link', { name: '找出高薪员工' }))
+    await screen.findByRole('heading', { name: '找出高薪员工' })
+    await user.click(screen.getByRole('button', { name: '添加 SELECT' }))
+    await user.click(screen.getByRole('button', { name: '添加 employee_name' }))
+    await user.click(screen.getByRole('link', { name: '退出练习' }))
+    await screen.findByRole('heading', { name: '自由练习' })
+
+    await user.click(screen.getByRole('link', { name: '按最新顺序查看已付款订单' }))
+    await screen.findByRole('heading', { name: '按最新顺序查看已付款订单' })
+    expect(screen.queryAllByTestId('placed-token')).toHaveLength(0)
+    await user.click(screen.getByRole('link', { name: '退出练习' }))
+    await screen.findByRole('heading', { name: '自由练习' })
+    await user.click(screen.getByRole('link', { name: '找出高薪员工' }))
+    await screen.findByRole('heading', { name: '找出高薪员工' })
+    expect(screen.getAllByTestId('placed-token')).toHaveLength(2)
+    expect(screen.getByLabelText('答案编辑区')).toHaveTextContent('employee_name')
   })
 
   it('keeps a direct challenge URL locked until all base questions are complete, then opens the challenge editor', async () => {
@@ -113,6 +135,24 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: /章节挑战：挑选三件平价商品/ })).toBeInTheDocument()
     expect(document.querySelector('[data-page="exercise"]')).toHaveAttribute('data-mode', 'challenge')
+  })
+
+  it('links a passed chapter challenge directly to the next chapter’s first lesson', async () => {
+    const user = userEvent.setup()
+    let state = createInitialProgress()
+    for (const questionId of ['filter-1', 'filter-2', 'filter-3']) {
+      state = recordSubmission(state, { questionId, correct: true, localDate: '2026-09-01' })
+    }
+    window.history.replaceState(null, '', '/#/challenge/filtering')
+    render(<App authClient={createApprovedAuthClient()} progressApi={createTestProgressApi(state)} />)
+    await screen.findByRole('heading', { name: /章节挑战：挑选三件平价商品/ })
+    for (const label of ['SELECT', 'product_name', 'FROM', 'products', 'WHERE', 'price', '<=', '100', 'ORDER BY', 'price', 'ASC', 'LIMIT', '3']) {
+      await user.click(screen.getByRole('button', { name: `添加 ${label}` }))
+    }
+    await user.click(screen.getByRole('button', { name: '检查答案' }))
+    await screen.findByText(/章节挑战完成/)
+    await user.click(await screen.findByRole('link', { name: '开始聚合与分组' }))
+    expect(await screen.findByRole('heading', { name: '统计各部门人数' })).toBeInTheDocument()
   })
 
   it('reuses the chapter challenge seed across remounts in the same browser session', async () => {

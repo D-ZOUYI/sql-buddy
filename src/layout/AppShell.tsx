@@ -18,11 +18,22 @@ const Navigation = ({ name, routeKind, className }: { readonly name: string; rea
 
 export const AppShell = ({ routeKind, children }: { readonly routeKind: AppRoute['kind']; readonly children: ReactNode }) => {
   const focusMode = routeKind === 'exercise' || routeKind === 'challenge'
-  return <div className="app-shell" data-layout="query-pipeline" data-route={routeKind} data-focus-mode={focusMode || undefined}>
+  if (focusMode) return <div className="app-shell" data-layout="query-pipeline" data-route={routeKind} data-focus-mode>
+    <header className="app-shell__focus-header">
+      <div className="app-shell__focus-bar">
+        <div className="app-shell__focus-brand"><DatabaseBuddy />SQL搭子</div>
+        <GrowthStatus variant="compact" />
+        <AccountMenu variant="mobile" />
+      </div>
+    </header>
+    <main className="app-shell__main">{children}</main>
+  </div>
+
+  return <div className="app-shell" data-layout="query-pipeline" data-route={routeKind}>
     <aside className="app-shell__rail">
       <div className="app-shell__brand"><DatabaseBuddy /><div><h1>SQL搭子</h1><p>把查询一块块搭起来</p></div><AccountMenu variant="mobile" /></div>
       <Navigation name="桌面主导航" routeKind={routeKind} className="app-shell__desktop-nav" />
-      {!focusMode ? <AccountMenu variant="desktop" /> : null}
+      <AccountMenu variant="desktop" />
     </aside>
     <aside className="app-shell__status"><GrowthStatus variant="desktop" /></aside>
     <main className="app-shell__main"><GrowthStatus variant="compact" />{children}</main>

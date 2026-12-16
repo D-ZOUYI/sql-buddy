@@ -29,6 +29,56 @@ class SeedStorage implements StorageLike {
 }
 
 describe('ExercisePage', () => {
+  it('exposes the token bank by category and keeps the data table available independently', async () => {
+    const user = userEvent.setup()
+    renderExercise()
+    const bank = screen.getByRole('region', { name: 'SQL 令牌库' })
+    expect(within(bank).getByRole('heading', { name: '令牌库' })).toBeVisible()
+    expect(within(bank).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['关键字', '字段', '运算符', '值'])
+    const schema = screen.getByText('数据表', { exact: true })
+    expect(schema.closest('details')).toHaveAttribute('open')
+    await user.click(schema)
+    expect(schema.closest('details')).not.toHaveAttribute('open')
+    await user.click(within(bank).getByRole('button', { name: '添加 WHERE' }))
+    expect(within(screen.getByRole('region', { name: '答案编辑区' })).getByRole('heading', { name: 'WHERE 子句' })).toBeInTheDocument()
+  })
+
+  it('ignores an empty check and still awards first-try XP for the first real submission', async () => {
+    const user = userEvent.setup()
+    renderExercise()
+    const check = screen.getByRole('button', { name: '检查答案' })
+    expect(check).toBeDisabled()
+    await user.click(check)
+    expect(screen.getByText('练习进度：0 次检查')).toBeInTheDocument()
+    await add(user, ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000'])
+    await user.click(check)
+    expect(await screen.findByText('完成！本次获得 15 XP。')).toBeInTheDocument()
+    const saved = JSON.parse(window.localStorage.getItem(PROGRESS_STORAGE_KEY) ?? '{}')
+    expect(saved.questions['filter-1'].attempts).toBe(1)
+    expect(saved.mistakes['filter-1']).toBeUndefined()
+  })
+
+  it('summarizes an incorrect check beside the button and focuses its detailed feedback on request', async () => {
+    const user = userEvent.setup()
+    renderExercise()
+    await add(user, ['SELECT'])
+    await user.click(screen.getByRole('button', { name: '检查答案' }))
+    const detail = screen.getByRole('region', { name: '答案反馈' })
+    const jump = screen.getByRole('button', { name: '查看详细反馈' })
+    expect(jump.parentElement).toHaveTextContent(/SELECT/)
+    await user.click(jump)
+    expect(detail).toHaveFocus()
+
+    await user.click(within(detail).getByRole('button', { name: '前往 FROM 令牌' }))
+    expect(screen.getByRole('button', { name: '添加 FROM' })).toHaveFocus()
+    await user.click(within(detail).getByRole('button', { name: '定位 SELECT 子句' }))
+    expect(screen.getByRole('heading', { name: 'SELECT 子句' }).parentElement).toHaveFocus()
+    await add(user, ['employee_name'])
+    expect(screen.queryByText('答错了。请检查 SELECT 子句。')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看详细反馈' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'SELECT 子句' }).parentElement).toHaveAttribute('data-clause-status', 'building')
+  })
+
   it('adds filter tokens in click order and groups them by their clicked clauses', async () => {
     const user = userEvent.setup()
     renderExercise()
@@ -92,6 +142,7 @@ describe('ExercisePage', () => {
     const twoHints = { ...filterOne, hints: ['先从 SELECT 开始。', '再确认 WHERE 的比较条件。'] }
     render(<ProgressProvider clock={() => day(1)}><ExercisePage question={twoHints} chapterId="filtering" /></ProgressProvider>)
 
+    await add(user, ['SELECT'])
     const check = screen.getByRole('button', { name: '检查答案' })
     fireEvent.click(check)
     expect(check).toBeDisabled()
@@ -234,6 +285,7 @@ describe('ExercisePage', () => {
     expect(screen.getByRole('table', { name: 'employees' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '添加 SELECT' })).toBeInTheDocument()
     expect(screen.getByLabelText('答案反馈')).toHaveAttribute('aria-live', 'polite')
+    await add(user, ['SELECT'])
     await user.click(screen.getByRole('button', { name: '检查答案' }))
     await waitFor(() => expect(JSON.parse(window.localStorage.getItem('sql-buddy-progress') ?? '{}').questions['filter-1'].attempts).toBe(1))
   })

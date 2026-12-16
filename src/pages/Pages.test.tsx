@@ -11,9 +11,10 @@ import { ActivityCalendar } from '../ui/ActivityCalendar'
 
 const seed = (state = createInitialProgress()) => window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(state))
 const at = (hash: string) => { window.history.replaceState(null, '', `/${hash}`) }
-const renderApp = async () => {
+const renderApp = async (focusMode = false) => {
   const result = render(<App authClient={createApprovedAuthClient()} progressApi={createTestProgressApi(readTestProgressSeed())} />)
-  await screen.findByRole('navigation', { name: '桌面主导航' })
+  if (focusMode) await screen.findByRole('region', { name: '答案编辑区' })
+  else await screen.findByRole('navigation', { name: '桌面主导航' })
   return result
 }
 
@@ -45,18 +46,18 @@ describe('application pages', () => {
     expect(lockedHeading).toHaveClass('heading-with-icon')
     expect(lockedHeading.querySelector('[data-icon="lock"]')).toBeInTheDocument()
 
-    act(() => {
+    await act(async () => {
       at('#/exercise/grouping/group-1')
       window.dispatchEvent(new HashChangeEvent('hashchange'))
     })
-    expect(screen.getByRole('heading', { name: '这一关还未解锁' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '这一关还未解锁' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '返回学习路径' })).toHaveAttribute('href', '#/learn')
 
-    act(() => {
+    await act(async () => {
       at('#/challenge/filtering')
       window.dispatchEvent(new HashChangeEvent('hashchange'))
     })
-    expect(screen.getByRole('heading', { name: '挑战尚未解锁' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '挑战尚未解锁' })).toBeInTheDocument()
   })
 
   it('lists only unlocked skills in free practice', async () => {
@@ -132,7 +133,7 @@ describe('application pages', () => {
 
   it('renders an unlocked exercise composer only for a valid available question', async () => {
     at('#/exercise/filtering/filter-1')
-    await renderApp()
+    await renderApp(true)
     expect(screen.getByRole('heading', { name: '找出高薪员工' })).toBeInTheDocument()
     expect(screen.getByLabelText('答案编辑区')).toBeInTheDocument()
   })
@@ -144,7 +145,7 @@ describe('application pages', () => {
     for (const questionId of ['group-1', 'group-2', 'group-3']) state = recordSubmission(state, { questionId, correct: true, localDate: '2026-09-03' })
     seed(state)
     at('#/challenge/grouping')
-    await renderApp()
+    await renderApp(true)
     expect(screen.getByRole('heading', { name: /章节挑战：按月汇总销售额/ })).toBeInTheDocument()
     expect(document.querySelector('[data-page="exercise"]')).toHaveAttribute('data-mode', 'challenge')
   })

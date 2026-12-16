@@ -160,6 +160,7 @@ describe('saved lesson query demo access', () => {
     const harness = renderFlow()
     await user.click(screen.getByRole('button', { name: '提示' }))
     expect(await screen.findByText(filterOne.hints[0])).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '添加 SELECT' }))
     await user.click(screen.getByRole('button', { name: '检查答案' }))
     await waitFor(() => expect(harness.saved().questions['filter-1']?.attempts).toBe(1))
     locked()

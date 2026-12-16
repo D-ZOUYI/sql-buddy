@@ -31,7 +31,7 @@ type Candidate = {
   errorCount: number
 }
 
-const clauseName: Record<ClauseKind, string> = {
+export const clauseName: Readonly<Record<ClauseKind, string>> = {
   select: 'SELECT',
   from: 'FROM',
   join: 'JOIN',

@@ -62,6 +62,8 @@ describe('reference answer interaction', () => {
     expect(state.activity).toEqual({})
     await user.click(screen.getByRole('button', { name: '收起答案' }))
     expect(screen.queryByRole('region', { name: '参考答案' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '检查答案' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: '添加 SELECT' }))
     expect(screen.getByRole('button', { name: '检查答案' })).toBeEnabled()
   })
 

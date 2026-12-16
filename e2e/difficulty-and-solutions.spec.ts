@@ -65,6 +65,8 @@ test('graded lesson reveals SQL without rewards, then requires manual completion
   const panel = page.getByRole('region', { name: '参考答案', exact: true })
   await expect(panel).toBeVisible()
   await expect(panel.getByLabel('参考 SQL')).toHaveText('SELECT product_name\nFROM products\nWHERE price <= 100\nORDER BY price ASC\nLIMIT 3;')
+  await expect(panel.getByLabel('参考 SQL').locator('code')).toHaveCSS('font-variant-ligatures', 'none')
+  await expect(page.getByRole('button', { name: '添加 <=', exact: true })).toHaveCSS('font-variant-ligatures', 'none')
   await expect(panel.getByRole('heading', { level: 3 })).toHaveCount(5)
   await expect(page.getByTestId('placed-token')).toHaveCount(0)
   await expect(page.getByText('练习进度：0 次检查', { exact: true })).toBeVisible()
@@ -136,11 +138,17 @@ test('advanced navigation stays graded and derived-table SQL scrolls inside its 
   expect((await snapshot(page)).state.mistakes['subquery-9']?.status).toBe('pending')
 })
 
-test('chapter challenges still hide hints and complete answers', async ({ page }) => {
+test('chapter challenges hide help and link directly to the newly unlocked chapter', async ({ page }) => {
   await seedThroughChapter(page, 1, false)
   await page.getByRole('link', { name: '开启章节挑战', exact: true }).click()
   await expect(page.getByRole('heading', { name: '章节挑战：挑选三件平价商品', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '提示', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '查看答案', exact: true })).toHaveCount(0)
   await expect(page.getByRole('region', { name: '参考答案', exact: true })).toHaveCount(0)
+  for (const label of ['SELECT', 'product_name', 'FROM', 'products', 'WHERE', 'price', '<=', '100', 'ORDER BY', 'price', 'ASC', 'LIMIT', '3']) {
+    await page.getByRole('button', { name: `添加 ${label}`, exact: true }).click()
+  }
+  await page.getByRole('button', { name: '检查答案', exact: true }).click()
+  await page.getByRole('link', { name: '开始聚合与分组', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '统计各部门人数', exact: true })).toBeVisible()
 })

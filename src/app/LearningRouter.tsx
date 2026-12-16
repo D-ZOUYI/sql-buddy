@@ -7,6 +7,7 @@ import { PracticePage } from '../pages/PracticePage'
 import { StatsPage } from '../pages/StatsPage'
 import { ExercisePage } from '../pages/ExercisePage'
 import { deriveChapterChallenge } from '../exercise/challenge'
+import type { SqlAnswer } from '../composer/types'
 import { useProgress } from '../progress/ProgressProvider'
 import { formatRoute, navigateToRoute, readHashRoute, subscribeToHashRoute, type AppRoute } from './hash-route'
 
@@ -36,7 +37,14 @@ const normalizeRoute = (route: AppRoute | null): AppRoute => {
   return route
 }
 
-const RouteContent = ({ route }: { readonly route: AppRoute }) => {
+interface RouteContentProps {
+  readonly route: AppRoute
+  readonly exitHref: string
+  readonly drafts: Readonly<Record<string, SqlAnswer | undefined>>
+  readonly saveDraft: (key: string, answer: SqlAnswer | undefined) => void
+}
+
+const RouteContent = ({ route, exitHref, drafts, saveDraft }: RouteContentProps) => {
   const { state } = useProgress()
   if (route.kind === 'learn') return <LearnPage />
   if (route.kind === 'practice') return <PracticePage />
@@ -47,7 +55,8 @@ const RouteContent = ({ route }: { readonly route: AppRoute }) => {
     const question = chapter?.questions.find((item) => item.id === route.questionId)
     if (!chapter || !question) return <LearnPage />
     if (!isAccessibleQuestion(state, route.chapterId, route.questionId)) return <LockedExercise />
-    return <ExercisePage key={`${chapter.id}:${question.id}`} question={question} chapterId={chapter.id} />
+    const key = formatRoute(route)
+    return <ExercisePage key={key} question={question} chapterId={chapter.id} exitHref={exitHref} initialAnswer={drafts[key]} onDraftChange={(answer) => saveDraft(key, answer)} />
   }
   if (route.kind !== 'challenge') return <LearnPage />
   const chapter = chapterById(route.chapterId)
@@ -55,7 +64,8 @@ const RouteContent = ({ route }: { readonly route: AppRoute }) => {
   if (!isChapterChallengeUnlocked(state, route.chapterId)) return <LockedChallenge />
   const challenge = deriveChapterChallenge(chapter)
   if (!challenge.question || !challenge.baseQuestion) return <section data-page="challenge-error"><h1>挑战配置无法加载</h1><p>章节 ID：{chapter.id}</p><p>题目 ID：{chapter.questions.at(-1)?.id ?? '未知'}</p><ReturnToLearning /></section>
-  return <ExercisePage key={`challenge:${chapter.id}`} question={challenge.question} chapterId={chapter.id} mode="challenge" challengeSeed={challengeSeedForSession(chapter.id)} />
+  const key = formatRoute(route)
+  return <ExercisePage key={key} question={challenge.question} chapterId={chapter.id} mode="challenge" challengeSeed={challengeSeedForSession(chapter.id)} exitHref={exitHref} initialAnswer={drafts[key]} onDraftChange={(answer) => saveDraft(key, answer)} />
 }
 
 export interface LearningRouterProps {
@@ -63,13 +73,20 @@ export interface LearningRouterProps {
 }
 
 export const LearningRouter = ({ statusMessage = null }: LearningRouterProps = {}) => {
-  const [route, setRoute] = useState<AppRoute>(() => normalizeRoute(readHashRoute()))
+  const [{ route, exitHref }, setNavigation] = useState(() => ({ route: normalizeRoute(readHashRoute()), exitHref: '#/learn' }))
+  const [drafts, setDrafts] = useState<RouteContentProps['drafts']>({})
   const { actions, readOnly } = useProgress()
-  useEffect(() => subscribeToHashRoute((next) => setRoute(normalizeRoute(next))), [])
+  useEffect(() => subscribeToHashRoute((next) => setNavigation((previous) => {
+    const from = previous.route.kind
+    const nextExit = from === 'practice' || from === 'mistakes' || from === 'stats'
+      ? formatRoute(previous.route)
+      : from === 'exercise' || from === 'challenge' ? previous.exitHref : '#/learn'
+    return { route: normalizeRoute(next), exitHref: nextExit }
+  })), [])
   useEffect(() => { if (!readOnly) void actions.setLastRoute(formatRoute(route)).catch(() => undefined) }, [actions, readOnly, route])
   useEffect(() => { if (formatRoute(normalizeRoute(readHashRoute())) !== window.location.hash) navigateToRoute(route, true) }, [route])
   return <AppShell routeKind={route.kind}>
     {statusMessage !== null ? <p role="status" aria-live="polite" className="app-route-status">{statusMessage}</p> : null}
-    <RouteContent route={route} />
+    <RouteContent route={route} exitHref={exitHref} drafts={drafts} saveDraft={(key, answer) => setDrafts((current) => ({ ...current, [key]: answer }))} />
   </AppShell>
 }

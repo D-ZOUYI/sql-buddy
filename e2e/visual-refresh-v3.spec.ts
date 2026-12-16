@@ -12,7 +12,9 @@ test('Chinese lesson titles use readable body typography and the selected palett
 
 test('SQL stays monospace while the main action uses a tactile cobalt surface', async ({ page }) => {
   await page.goto('/#/exercise/filtering/filter-1')
-  await expect.soft(page.getByRole('button', { name: '添加 SELECT', exact: true })).toHaveCSS('font-family', /monospace/)
+  const select = page.getByRole('button', { name: '添加 SELECT', exact: true })
+  await expect.soft(select).toHaveCSS('font-family', /monospace/)
+  await select.click()
   const check = page.getByRole('button', { name: '检查答案', exact: true })
   await page.waitForLoadState('networkidle')
   await expect.soft(check).toHaveCSS('background-color', 'rgb(47, 111, 237)')
@@ -31,6 +33,43 @@ test('SQL stays monospace while the main action uses a tactile cobalt surface', 
   await expect(check).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 3)')
   expect((await check.boundingBox())!.height).toBeCloseTo(height, 1)
   await page.mouse.up()
+})
+
+test('focus mode keeps the token bank separate from the collapsible sample table', async ({ page }, testInfo) => {
+  await page.goto('/#/exercise/filtering/filter-1')
+  const bank = page.getByRole('region', { name: 'SQL 令牌库' })
+  const schema = page.locator('.question-panel__schema')
+  const table = schema.getByRole('table', { name: 'employees' })
+  const check = page.getByRole('button', { name: '检查答案', exact: true })
+  await expect(bank.getByRole('heading', { name: '令牌库' })).toBeInViewport()
+  await expect(check).toBeInViewport()
+  if (testInfo.project.name.startsWith('mobile')) {
+    await expect(table).toBeHidden()
+    const finalToken = bank.getByRole('button', { name: '添加 8000', exact: true })
+    await expect(finalToken).toBeInViewport()
+    expect(await finalToken.evaluate((token) => {
+      const box = token.getBoundingClientRect()
+      const visibleTarget = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+      return token.contains(visibleTarget)
+    })).toBe(true)
+    await schema.locator('summary').click()
+    await expect(table).toBeVisible()
+    await schema.locator('summary').click()
+  } else {
+    await expect(table).toBeVisible()
+    await schema.locator('summary').click()
+    await expect(table).toBeHidden()
+  }
+  await bank.getByRole('button', { name: '添加 WHERE', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'WHERE 子句', exact: true })).toBeVisible()
+  await expect(check).toBeEnabled()
+  if (testInfo.project.name.startsWith('mobile')) {
+    const remove = page.getByRole('button', { name: /^删除 WHERE，/ })
+    await expect(remove).toBeHidden()
+    await page.getByRole('button', { name: '编辑令牌' }).click()
+    await remove.click()
+    await expect(check).toBeDisabled()
+  }
 })
 
 test('all learning surfaces fit their viewport', async ({ page }, testInfo) => {
@@ -57,6 +96,7 @@ test('all learning surfaces fit their viewport', async ({ page }, testInfo) => {
 
 test('review and completed states retain readable titles and stable disabled actions', async ({ page }, testInfo) => {
   await page.goto('/#/exercise/filtering/filter-1')
+  await page.getByRole('button', { name: '添加 SELECT', exact: true }).click()
   await page.getByRole('button', { name: '检查答案', exact: true }).click()
   await page.screenshot({ path: testInfo.outputPath('incorrect-feedback.png'), fullPage: true, animations: 'disabled' })
   await page.goto('/#/mistakes')
@@ -65,7 +105,8 @@ test('review and completed states retain readable titles and stable disabled act
   await expect(lesson).toHaveCSS('color', 'rgb(53, 64, 82)')
   await page.screenshot({ path: testInfo.outputPath('pending-review.png'), fullPage: true, animations: 'disabled' })
   await lesson.click()
-  for (const label of ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000']) {
+  await expect(page.getByTestId('placed-token')).toHaveCount(1)
+  for (const label of ['employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000']) {
     await page.getByRole('button', { name: `添加 ${label}`, exact: true }).click()
   }
   const check = page.getByRole('button', { name: '检查答案', exact: true })

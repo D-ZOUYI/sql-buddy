@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
-import { validateCourse, type CourseDefinition, type SqlQuestion, type SqlTokenDefinition } from '../course'
-import { nextIncompleteQuestion } from '../course/selectors'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { course, validateCourse, type CourseDefinition, type SqlQuestion, type SqlTokenDefinition } from '../course'
+import { chapterIndex, isAccessibleQuestion, nextIncompleteQuestion } from '../course/selectors'
 import { addToken, emptyAnswer, fillSemanticSlot, movePlacement, removePlacement } from '../composer/composer'
-import { validateAnswer, type ValidationResult } from '../validation/validate-answer'
+import type { SqlAnswer } from '../composer/types'
+import { clauseName, validateAnswer, type ValidationResult } from '../validation/validate-answer'
 import { formatRoute } from '../app/hash-route'
 import { useProgress } from '../progress/ProgressProvider'
 import { progressErrorMessage } from '../progress/error-message'
@@ -26,20 +27,33 @@ export interface ExercisePageProps {
   readonly chapterId: string
   readonly questionId?: string
   readonly mode?: 'lesson' | 'challenge'
+  readonly exitHref?: string
+  readonly initialAnswer?: SqlAnswer
+  readonly onDraftChange?: (answer: SqlAnswer | undefined) => void
   /** Injected by the route/test boundary; consumed once per mounted challenge attempt. */
   readonly challengeSeed?: string | number
 }
 
-export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson', challengeSeed = 0 }: ExercisePageProps) => {
+export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson', challengeSeed = 0, exitHref = '#/learn', initialAnswer, onDraftChange }: ExercisePageProps) => {
   const { state, actions, persistent, persistencePending, clockWarning, readOnly } = useProgress()
-  const [answer, setAnswer] = useState(emptyAnswer)
+  const [answer, setAnswer] = useState(() => initialAnswer ?? emptyAnswer())
   const [phase, setPhase] = useState<ExercisePhase>('building')
   const [feedback, setFeedback] = useState<ValidationResult | null>(null)
   const [hintCount, setHintCount] = useState(0)
+  const [defaultSchemaOpen] = useState(() => !globalThis.matchMedia?.('(max-width: 680px)').matches)
   const [selectedSlot, setSelectedSlot] = useState<SlotSelection | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [receipt, setReceipt] = useState<RewardReceipt | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const feedbackRef = useRef<HTMLElement>(null)
+  const boardRef = useRef<HTMLElement>(null)
+  const bankRef = useRef<HTMLElement>(null)
+  const lastPlacementCount = useRef(answer.placements.length)
+  useLayoutEffect(() => {
+    const board = boardRef.current
+    if (board && answer.placements.length > lastPlacementCount.current) board.scrollTop = board.scrollHeight
+    lastPlacementCount.current = answer.placements.length
+  }, [answer.placements.length])
   const diagnosticQuestionId = question?.id ?? questionId ?? '未知'
   const configurationErrors = useMemo(() => {
     if (!question) return ['Missing question']
@@ -56,19 +70,29 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
   const [challengeTokens] = useState(() => challenge ? shuffleWithSeed(question.tokens, challengeSeed) : null)
   const visibleTokens = challengeTokens ?? question.tokens
   const frozen = phase === 'correct' || submitting || readOnly
+  const empty = answer.placements.length === 0
+  const updateAnswer = (next: SqlAnswer) => {
+    if (next === answer) return
+    setAnswer(next)
+    setFeedback(null)
+    setPhase('building')
+    setSaveError(null)
+    onDraftChange?.(next.placements.length > 0 ? next : undefined)
+  }
   const add = (token: SqlTokenDefinition) => {
     if (frozen) return
     setSaveError(null)
     if (selectedSlot) {
       const filled = fillSemanticSlot(answer, selectedSlot.placementId, selectedSlot.slotId, token)
-      if (filled.accepted) setAnswer(filled.answer)
+      if (filled.accepted) updateAnswer(filled.answer)
       return
     }
-    setAnswer(addToken(answer, token))
+    updateAnswer(addToken(answer, token))
   }
   const submit = async () => {
-    if (frozen) return
+    if (frozen || empty) return
     setSaveError(null)
+    setSelectedSlot(null)
     const result = validateAnswer(answer, question)
     setFeedback(result)
     if (challenge && !result.correct) {
@@ -87,6 +111,7 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
       }
       setReceipt(action.receipt)
       setPhase(result.correct ? 'correct' : 'incorrect')
+      if (result.correct) onDraftChange?.(undefined)
     } catch (error) {
       setReceipt(null)
       setPhase('building')
@@ -117,15 +142,70 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
     ? `今日学习奖励：+${receipt.dailyGems} 宝石。`
     : null
   const challengeHandoffReady = phase === 'correct' && !submitting && !persistencePending
+  const currentChapterIndex = chapterIndex(chapterId)
+  const currentChapter = course.chapters[currentChapterIndex]
+  const nextChapter = challenge && currentChapter ? course.chapters[currentChapterIndex + 1] : undefined
+  const nextChapterQuestion = nextChapter?.questions[0]
+  const nextChapterHref = nextChapter && nextChapterQuestion && isAccessibleQuestion(state, nextChapter.id, nextChapterQuestion.id)
+    ? formatRoute({ kind: 'exercise', chapterId: nextChapter.id, questionId: nextChapterQuestion.id })
+    : null
+  const firstIssue = feedback?.clauses.find((clause) => clause.status !== 'correct')
+  const feedbackSummary = feedback?.correct ? '答案正确。'
+    : firstIssue ? `答错了。请检查 ${clauseName[firstIssue.kind]} 子句。` : '请调整查询后再检查。'
+  const focusTarget = (target: HTMLElement | null | undefined) => {
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView?.({ block: 'start', inline: 'nearest' })
+  }
+  const locateIssue = ({ kind, actualGroupIndex }: ValidationResult['clauses'][number]) => {
+    if (actualGroupIndex !== undefined) {
+      focusTarget(boardRef.current?.querySelector<HTMLElement>(`[data-clause-index="${actualGroupIndex}"]`))
+      return
+    }
+    const token = visibleTokens.find((item) => item.startsClause === kind && !item.distractor)
+    const bank = bankRef.current
+    const button = Array.from(bank?.querySelectorAll<HTMLButtonElement>('button[data-token-id]:enabled') ?? [])
+      .find((item) => item.dataset.tokenId === token?.id)
+    focusTarget(button ?? bank)
+  }
   return <section className="exercise-shell" data-page="exercise" data-mode={mode} data-phase={phase}>
-    <header className="exercise-shell__header"><a href="#/learn"><AppIcon name="arrow-left" />退出练习</a>{challenge ? <p>章节挑战：完成后解锁下一章。</p> : <p>练习进度：{state.questions[question.id]?.attempts ?? 0} 次检查</p>}</header>
-    <div className="exercise-shell__workspace"><section className="question-panel"><div className="question-panel__meta"><p className="page-kicker">QUERY PIPELINE</p><DifficultyBadge difficulty={question.difficulty} /></div><h1>{challenge ? `章节挑战：${question.title.replace(/^章节挑战：/, '')}` : question.title}</h1><p>{question.prompt}</p><p>目标：{question.objective}</p>
-      <h2>数据表</h2>{question.schema.map((table) => <div className="schema-scroll" role="region" aria-label={`${table.name} 数据表，可横向滚动`} key={table.name}><table><caption>{table.name}</caption><thead><tr>{table.columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead><tbody>{table.sampleRows.map((row, index) => <tr key={index}>{row.map((value, cell) => <td key={cell}>{value}</td>)}</tr>)}</tbody></table></div>)}</section>
-    <div className="exercise-shell__composer"><ClauseBoard answer={answer} disabled={frozen} feedback={feedback} selectedSlot={selectedSlot} onSelectSlot={(slot) => setSelectedSlot({ placementId: slot.semanticPlacementId, slotId: slot.slot.id, accepts: slot.slot.accepts })} onMove={(id, direction) => !frozen && setAnswer(movePlacement(answer, id, direction))} onRemove={(id) => { if (!frozen) { setAnswer(removePlacement(answer, id)); if (selectedSlot?.placementId === id) setSelectedSlot(null) } }} />
-    {selectedSlot && !frozen && <button className="slot-cancel" type="button" onClick={() => setSelectedSlot(null)}>取消填充槽位</button>}
-    <TokenBank tokens={visibleTokens} mode={mode} disabled={frozen} acceptedKinds={selectedSlot?.accepts ?? null} onAdd={add} /></div></div>
-    <section className="exercise-actions">{!challenge && <><button type="button" disabled={frozen || hintCount >= question.hints.length} onClick={() => { void revealHint() }}><AppIcon name="hint" />提示</button>{hintCount > 0 && <ol>{question.hints.slice(0, hintCount).map((hint, index) => <li key={index}>{hint}</li>)}</ol>}</>}<button className="exercise-actions__check" type="button" disabled={frozen} onClick={() => { void submit() }}><AppIcon name="check" />{submitting ? '正在保存…' : '检查答案'}</button></section>
-    <FeedbackPanel result={feedback} />
+    <header className="exercise-shell__header">
+      <a href={exitHref}><AppIcon name="arrow-left" />退出练习</a>
+      {currentChapter && <span>{currentChapter.title}</span>}
+      <p>{challenge ? '章节挑战：完成后解锁下一章。' : `练习进度：${state.questions[question.id]?.attempts ?? 0} 次检查`}</p>
+    </header>
+    <div className="exercise-shell__workspace">
+      <section className="question-panel" aria-labelledby="exercise-question">
+        <DifficultyBadge difficulty={question.difficulty} />
+        <h1 id="exercise-question">{challenge ? `章节挑战：${question.title.replace(/^章节挑战：/, '')}` : question.title}</h1>
+        <p>{question.prompt}</p>
+        <p className="question-panel__objective"><strong>练习目标</strong> {question.objective}</p>
+        <details className="question-panel__schema" open={defaultSchemaOpen}>
+          <summary>数据表 <span>{question.schema.map((table) => table.name).join(' · ')}</span></summary>
+          {question.schema.map((table) => <div className="schema-scroll" role="region" aria-label={`${table.name} 数据表，可横向滚动`} tabIndex={0} key={table.name}>
+            <table>
+              <caption className={question.schema.length === 1 ? 'visually-hidden' : undefined}>{table.name}</caption>
+              <thead><tr>{table.columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
+              <tbody>{table.sampleRows.map((row, index) => <tr key={index}>{row.map((value, cell) => <td key={cell}>{value}</td>)}</tr>)}</tbody>
+            </table>
+          </div>)}
+        </details>
+      </section>
+      <div className="exercise-shell__composer">
+        <ClauseBoard ref={boardRef} answer={answer} disabled={frozen} feedback={feedback} selectedSlot={selectedSlot} onSelectSlot={(slot) => setSelectedSlot({ placementId: slot.semanticPlacementId, slotId: slot.slot.id, accepts: slot.slot.accepts })} onMove={(id, direction) => !frozen && updateAnswer(movePlacement(answer, id, direction))} onRemove={(id) => { if (!frozen) { updateAnswer(removePlacement(answer, id)); if (selectedSlot?.placementId === id) setSelectedSlot(null) } }} />
+        <TokenBank ref={bankRef} tokens={visibleTokens} mode={mode} disabled={frozen} acceptedKinds={selectedSlot?.accepts ?? null} onAdd={add} />
+        {selectedSlot && !frozen && <button className="slot-cancel" type="button" onClick={() => setSelectedSlot(null)}>取消填充槽位</button>}
+        <section className="exercise-actions" aria-label="练习操作">
+          {!challenge && <button type="button" disabled={frozen || hintCount >= question.hints.length} onClick={() => { void revealHint() }}><AppIcon name="hint" />提示</button>}
+          <button className="exercise-actions__check" type="button" disabled={frozen || empty} onClick={() => { void submit() }}><AppIcon name="check" />{submitting ? '正在保存…' : '检查答案'}</button>
+          {hintCount > 0 && <ol>{question.hints.slice(0, hintCount).map((hint, index) => <li key={index}>{hint}</li>)}</ol>}
+          <div className={feedback ? 'exercise-actions__result' : 'visually-hidden'}>
+            <p aria-live="polite" aria-atomic="true">{feedback ? feedbackSummary : ''}</p>
+            {feedback && <button type="button" onClick={() => focusTarget(feedbackRef.current)}>查看详细反馈</button>}
+          </div>
+        </section>
+      </div>
+    </div>
+    <FeedbackPanel result={feedback} ref={feedbackRef} onLocate={locateIssue} />
     {!challenge && <QueryDemo key={question.id} question={question} unlocked={persistent && state.questions[question.id]?.completed === true} />}
     {!challenge && canViewReferenceAnswer(question) && <ReferenceAnswer question={question} completed={state.questions[question.id]?.completed === true} readOnly={readOnly} busy={submitting || persistencePending} onReveal={async () => state.questions[question.id]?.completed === true || (await actions.viewAnswer(question.id)).accepted} />}
     {saveError !== null && <p role="alert">{saveError}</p>}
@@ -133,6 +213,7 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
     {submitting && feedback?.correct && <section role="status" aria-live="polite"><p>答案正确，正在保存奖励…</p></section>}
     {phase === 'correct' && (challenge
       ? <section role="status" aria-live="polite"><DatabaseBuddy />{receipt && <RewardCelebration receipt={receipt} />}<p>章节挑战完成！{rewardSummary}</p>{dailyRewardSummary && <p>{dailyRewardSummary}</p>}{receipt && receipt.milestoneGems > 0 && <p>连续 {receipt.streakAfter} 天里程碑：+{receipt.milestoneGems} 宝石。</p>}{challengeHandoffReady && <>
+        {persistent && nextChapterHref !== null && <a className="pressable-button" data-tone="primary" href={nextChapterHref}><AppIcon name="arrow-right" />开始{nextChapter?.title}</a>}
         {!persistent && <p>本次进度仅本页有效，尚未保存；你仍可继续手写练习。可复制地址：<code>{question.externalPracticeUrl}</code></p>}
         <a className="pressable-button" data-tone="mint" href={question.externalPracticeUrl} target="_blank" rel="noreferrer"><AppIcon name="external" />去牛客手写同类题</a>
       </>}<a className="pressable-button" data-tone="secondary" href="#/learn"><AppIcon name="learn" />返回学习路径</a></section>
