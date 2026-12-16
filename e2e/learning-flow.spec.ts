@@ -24,8 +24,14 @@ test('learner corrects one marked clause and keeps retry XP after reload', async
 
   await page.getByRole('button', { name: /^删除 salary，SELECT 子句/ }).click()
   await page.getByRole('button', { name: '添加 employee_name', exact: true }).click()
-  const employeeName = page.getByRole('group', { name: /^employee_name，/ })
-  for (let index = 0; index < 6; index += 1) await employeeName.press('Alt+ArrowLeft')
+  const employeeName = page.getByTestId('placed-token').nth(7)
+  const fromKeyword = page.getByTestId('placed-token').nth(1)
+  const sourceBox = (await employeeName.locator('.clause-board__token').boundingBox())!
+  const targetBox = (await fromKeyword.boundingBox())!
+  await page.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(targetBox.x + 4, targetBox.y + targetBox.height / 2, { steps: 8 })
+  await page.mouse.up()
   await page.getByRole('button', { name: '检查答案' }).click()
 
   await expect(page.getByText('完成！本次获得 10 XP。')).toBeVisible()

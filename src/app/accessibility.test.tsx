@@ -52,15 +52,16 @@ describe('accessible learning shell', () => {
     for (const progress of screen.getAllByRole('progressbar')) expect(progress).toHaveAttribute('aria-valuenow')
   })
 
-  it('keeps reorder controls and feedback announcements accessible during an exercise', async () => {
+  it('keeps token moving and feedback announcements accessible during an exercise', async () => {
     window.history.replaceState(null, '', '/#/exercise/filtering/filter-1')
     renderApp()
 
     expect(await screen.findByLabelText('答案反馈')).toHaveAttribute('aria-live', 'polite')
     const select = course.chapters[0].questions[0].tokens.find((token) => token.label === 'SELECT')!
-    render(<ClauseBoard answer={addToken(emptyAnswer(), select)} feedback={null} selectedSlot={null} onMove={() => undefined} onRemove={() => undefined} onSelectSlot={() => undefined} />)
-    expect(screen.getByRole('button', { name: /前移 SELECT，/ })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /后移 SELECT，/ })).toBeDisabled()
+    render(<ClauseBoard answer={addToken(emptyAnswer(), select)} feedback={null} selectedSlot={null} onReorder={() => undefined} onRemove={() => undefined} onSelectSlot={() => undefined} />)
+    expect(screen.getByRole('group', { name: /SELECT，SELECT 子句，第 1 个/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^删除 SELECT，/ })).toBeEnabled()
+    expect(document.querySelector('.clause-board__drag-handle')).toBeInTheDocument()
   })
 
   it('exposes exactly one main landmark on exercise routes', async () => {

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { course, validateCourse, type CourseDefinition, type SqlQuestion, type SqlTokenDefinition } from '../course'
 import { chapterIndex, isAccessibleQuestion, nextIncompleteQuestion } from '../course/selectors'
-import { addToken, emptyAnswer, fillSemanticSlot, movePlacement, removePlacement } from '../composer/composer'
+import { addToken, emptyAnswer, fillSemanticSlot, removePlacement, reorderPlacement } from '../composer/composer'
 import type { SqlAnswer } from '../composer/types'
 import { clauseName, validateAnswer, type ValidationResult } from '../validation/validate-answer'
 import { formatRoute } from '../app/hash-route'
@@ -45,15 +45,22 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
   const [submitting, setSubmitting] = useState(false)
   const [receipt, setReceipt] = useState<RewardReceipt | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [recentPlacementId, setRecentPlacementId] = useState<string | null>(null)
   const feedbackRef = useRef<HTMLElement>(null)
   const boardRef = useRef<HTMLElement>(null)
   const bankRef = useRef<HTMLElement>(null)
-  const lastPlacementCount = useRef(answer.placements.length)
   useLayoutEffect(() => {
+    if (!recentPlacementId) return
     const board = boardRef.current
-    if (board && answer.placements.length > lastPlacementCount.current) board.scrollTop = board.scrollHeight
-    lastPlacementCount.current = answer.placements.length
-  }, [answer.placements.length])
+    const placement = board?.querySelector<HTMLElement>(`[data-placement-id="${recentPlacementId}"]`)
+    if (!board || !placement) return
+    const boardRect = board.getBoundingClientRect()
+    const placementRect = placement.getBoundingClientRect()
+    const topInset = 56
+    const bottomInset = 12
+    if (placementRect.top < boardRect.top + topInset) board.scrollTop -= boardRect.top + topInset - placementRect.top
+    else if (placementRect.bottom > boardRect.bottom - bottomInset) board.scrollTop += placementRect.bottom - boardRect.bottom + bottomInset
+  }, [recentPlacementId, answer.placements.length])
   const diagnosticQuestionId = question?.id ?? questionId ?? '未知'
   const configurationErrors = useMemo(() => {
     if (!question) return ['Missing question']
@@ -87,7 +94,9 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
       if (filled.accepted) updateAnswer(filled.answer)
       return
     }
-    updateAnswer(addToken(answer, token))
+    const nextAnswer = addToken(answer, token)
+    setRecentPlacementId(nextAnswer.placements.at(-1)?.id ?? null)
+    updateAnswer(nextAnswer)
   }
   const submit = async () => {
     if (frozen || empty) return
@@ -191,9 +200,22 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
         </details>
       </section>
       <div className="exercise-shell__composer">
-        <ClauseBoard ref={boardRef} answer={answer} disabled={frozen} feedback={feedback} selectedSlot={selectedSlot} onSelectSlot={(slot) => setSelectedSlot({ placementId: slot.semanticPlacementId, slotId: slot.slot.id, accepts: slot.slot.accepts })} onMove={(id, direction) => !frozen && updateAnswer(movePlacement(answer, id, direction))} onRemove={(id) => { if (!frozen) { updateAnswer(removePlacement(answer, id)); if (selectedSlot?.placementId === id) setSelectedSlot(null) } }} />
+        <ClauseBoard
+          ref={boardRef}
+          answer={answer}
+          disabled={frozen}
+          feedback={feedback}
+          selectedSlot={selectedSlot}
+          recentPlacementId={recentPlacementId}
+          onReorder={(id, beforeId) => { if (!frozen) { setRecentPlacementId(null); updateAnswer(reorderPlacement(answer, id, beforeId)) } }}
+          onSelectSlot={(slot) => setSelectedSlot({ placementId: slot.semanticPlacementId, slotId: slot.slot.id, accepts: slot.slot.accepts })}
+          onRemove={(id) => { if (!frozen) { updateAnswer(removePlacement(answer, id)); if (selectedSlot?.placementId === id) setSelectedSlot(null) } }}
+        />
+        {selectedSlot && !frozen && <div className="slot-banner">
+          <p role="status">正在填充语义槽位，只显示可用令牌。</p>
+          <button className="slot-cancel" type="button" onClick={() => setSelectedSlot(null)}>取消填充槽位</button>
+        </div>}
         <TokenBank ref={bankRef} tokens={visibleTokens} mode={mode} disabled={frozen} acceptedKinds={selectedSlot?.accepts ?? null} onAdd={add} />
-        {selectedSlot && !frozen && <button className="slot-cancel" type="button" onClick={() => setSelectedSlot(null)}>取消填充槽位</button>}
         <section className="exercise-actions" aria-label="练习操作">
           {!challenge && <button type="button" disabled={frozen || hintCount >= question.hints.length} onClick={() => { void revealHint() }}><AppIcon name="hint" />提示</button>}
           <button className="exercise-actions__check" type="button" disabled={frozen || empty} onClick={() => { void submit() }}><AppIcon name="check" />{submitting ? '正在保存…' : '检查答案'}</button>

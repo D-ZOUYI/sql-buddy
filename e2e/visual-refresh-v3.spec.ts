@@ -4,10 +4,10 @@ test('Chinese lesson titles use readable body typography and the selected palett
   await page.goto('/#/practice')
   const lesson = page.getByRole('link', { name: '找出高薪员工', exact: true })
   await expect.soft(lesson).not.toHaveClass(/font-mono/)
-  await expect.soft(lesson).toHaveCSS('font-family', /Microsoft YaHei UI/)
-  await expect.soft(lesson).toHaveCSS('color', 'rgb(53, 64, 82)')
+  await expect.soft(lesson).toHaveCSS('font-family', /Plus Jakarta Sans Variable/)
+  await expect.soft(lesson).toHaveCSS('color', 'rgb(63, 65, 71)')
   await expect.soft(page.locator('body')).toHaveCSS('font-size', '16px')
-  await expect.soft(page.locator('body')).toHaveCSS('background-color', 'rgb(247, 248, 252)')
+  await expect.soft(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
 })
 
 test('SQL stays monospace while the main action uses a tactile cobalt surface', async ({ page }) => {
@@ -17,7 +17,7 @@ test('SQL stays monospace while the main action uses a tactile cobalt surface', 
   await select.click()
   const check = page.getByRole('button', { name: '检查答案', exact: true })
   await page.waitForLoadState('networkidle')
-  await expect.soft(check).toHaveCSS('background-color', 'rgb(47, 111, 237)')
+  await expect.soft(check).toHaveCSS('background-color', 'rgb(24, 104, 219)')
   await expect.soft(check).not.toHaveCSS('box-shadow', 'none')
   const paragraph = page.getByText('人事想先联系月薪超过 8000 的员工。请从 employees 取出他们的姓名。', { exact: true })
   const typography = await paragraph.evaluate((element) => {
@@ -65,11 +65,49 @@ test('focus mode keeps the token bank separate from the collapsible sample table
   await expect(check).toBeEnabled()
   if (testInfo.project.name.startsWith('mobile')) {
     const remove = page.getByRole('button', { name: /^删除 WHERE，/ })
-    await expect(remove).toBeHidden()
-    await page.getByRole('button', { name: '编辑令牌' }).click()
+    await expect(remove).toBeVisible()
     await remove.click()
     await expect(check).toBeDisabled()
   }
+})
+
+test('pointer drag reorders a token across clause groups', async ({ page }, testInfo) => {
+  await page.goto('/#/exercise/filtering/filter-1')
+  for (const label of ['SELECT', 'FROM', 'employees', 'employee_name']) {
+    await page.getByRole('button', { name: `添加 ${label}`, exact: true }).click()
+  }
+  const placedLabels = () => page.getByTestId('placed-token').evaluateAll((elements) =>
+    elements.map((element) => element.querySelector('[data-testid="sql-token"]')?.textContent))
+  expect(await placedLabels()).toEqual(['SELECT', 'FROM', 'employees', 'employee_name'])
+
+  const source = page.getByTestId('placed-token').nth(3)
+  const target = page.getByTestId('placed-token').nth(1)
+  const dragSurface = testInfo.project.name.startsWith('mobile')
+    ? source.locator('.clause-board__drag-handle')
+    : source.locator('.clause-board__token')
+  const sourceBox = (await dragSurface.boundingBox())!
+  const targetBox = (await target.boundingBox())!
+  const start = { x: sourceBox.x + sourceBox.width / 2, y: sourceBox.y + sourceBox.height / 2 }
+  const end = { x: targetBox.x + 4, y: targetBox.y + targetBox.height / 2 }
+
+  if (testInfo.project.name.startsWith('mobile')) {
+    const client = await page.context().newCDPSession(page)
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] })
+    await page.waitForTimeout(50)
+    await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }] })
+    await page.waitForTimeout(50)
+    await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [end] })
+    await page.waitForTimeout(50)
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  } else {
+    await page.mouse.move(start.x, start.y)
+    await page.mouse.down()
+    await page.mouse.move((start.x + end.x) / 2, (start.y + end.y) / 2, { steps: 4 })
+    await page.mouse.move(end.x, end.y, { steps: 4 })
+    await page.mouse.up()
+  }
+
+  await expect.poll(placedLabels).toEqual(['SELECT', 'employee_name', 'FROM', 'employees'])
 })
 
 test('all learning surfaces fit their viewport', async ({ page }, testInfo) => {
@@ -101,8 +139,8 @@ test('review and completed states retain readable titles and stable disabled act
   await page.screenshot({ path: testInfo.outputPath('incorrect-feedback.png'), fullPage: true, animations: 'disabled' })
   await page.goto('/#/mistakes')
   const lesson = page.getByRole('link', { name: '找出高薪员工', exact: true })
-  await expect(lesson).toHaveCSS('font-family', /Microsoft YaHei UI/)
-  await expect(lesson).toHaveCSS('color', 'rgb(53, 64, 82)')
+  await expect(lesson).toHaveCSS('font-family', /Plus Jakarta Sans Variable/)
+  await expect(lesson).toHaveCSS('color', 'rgb(63, 65, 71)')
   await page.screenshot({ path: testInfo.outputPath('pending-review.png'), fullPage: true, animations: 'disabled' })
   await lesson.click()
   await expect(page.getByTestId('placed-token')).toHaveCount(1)

@@ -23,18 +23,27 @@ export const TokenBank = ({ tokens, disabled = false, acceptedKinds = null, mode
       <h2>{challenge ? '挑战选项' : '令牌库'}</h2>
       {!challenge && acceptedKinds === null && <p>点击令牌，加入查询管线</p>}
     </div>
-    {acceptedKinds !== null && <p role="status">正在填充语义槽位，只显示可用令牌。</p>}
     {challenge
       ? <section aria-label="挑战选项">{visible.map((token) => <SqlToken key={token.id} token={token} tokenId={token.id} action="add" disabled={disabled} onClick={() => onAdd(token)} />)}</section>
-      : (Object.keys(kindLabel) as TokenKind[]).map((kind) => {
-      const group = visible.filter((token) => token.kind === kind)
-      if (group.length === 0) return null
-      return <section key={kind} aria-label={kindLabel[kind]} data-token-group={kind}>
-        <h3>{kindLabel[kind]}</h3>
-        <div className="token-bank__tiles">
-          {group.map((token) => <SqlToken key={token.id} token={token} tokenId={token.id} action="add" disabled={disabled} onClick={() => onAdd(token)} />)}
-        </div>
-      </section>
-    })}
+      : (() => {
+        const renderGroup = (kind: TokenKind) => {
+          const group = visible.filter((token) => token.kind === kind)
+          if (group.length === 0) return null
+          return <section key={kind} aria-label={kindLabel[kind]} data-token-group={kind}>
+            <h3>{kindLabel[kind]}</h3>
+            <div className="token-bank__tiles">
+              {group.map((token) => <SqlToken key={token.id} token={token} tokenId={token.id} action="add" disabled={disabled} onClick={() => onAdd(token)} />)}
+            </div>
+          </section>
+        }
+        const kinds = Object.keys(kindLabel) as TokenKind[]
+        const primaryKinds = kinds.filter((kind) => kind !== 'operator' && kind !== 'literal')
+        const inlineKinds = kinds.filter((kind) => kind === 'operator' || kind === 'literal')
+        const inlineGroups = inlineKinds.map(renderGroup).filter((group) => group !== null)
+        return <>
+          {primaryKinds.map(renderGroup)}
+          {inlineGroups.length > 0 && <div className="token-bank__inline-groups">{inlineGroups}</div>}
+        </>
+      })()}
   </section>
 }

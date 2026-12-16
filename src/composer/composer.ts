@@ -84,13 +84,18 @@ export const removePlacement = (answer: SqlAnswer, placementId: string): SqlAnsw
   answer.nextPlacementId,
 )
 
-export const movePlacement = (answer: SqlAnswer, placementId: string, direction: -1 | 1): SqlAnswer => {
-  const index = answer.placements.findIndex((placement) => placement.id === placementId)
-  const targetIndex = index + direction
-  if (index === -1 || targetIndex < 0 || targetIndex >= answer.placements.length) return answer
+export const reorderPlacement = (answer: SqlAnswer, placementId: string, beforePlacementId: string | null): SqlAnswer => {
+  const fromIndex = answer.placements.findIndex((placement) => placement.id === placementId)
+  if (fromIndex === -1 || beforePlacementId === placementId) return answer
 
-  const placements = [...answer.placements]
-  ;[placements[index], placements[targetIndex]] = [placements[targetIndex], placements[index]]
+  const remaining = answer.placements.filter((placement) => placement.id !== placementId)
+  const insertIndex = beforePlacementId === null
+    ? remaining.length
+    : remaining.findIndex((placement) => placement.id === beforePlacementId)
+  if (insertIndex === -1 || insertIndex === fromIndex) return answer
+
+  const placements = [...remaining]
+  placements.splice(insertIndex, 0, answer.placements[fromIndex])
   return createAnswer(placements, answer.semanticSlots, answer.nextPlacementId)
 }
 

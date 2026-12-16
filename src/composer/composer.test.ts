@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addToken, emptyAnswer, fillSemanticSlot, groupForDisplay, movePlacement, removePlacement } from './composer'
+import { addToken, emptyAnswer, fillSemanticSlot, groupForDisplay, removePlacement, reorderPlacement } from './composer'
 import type { SqlTokenDefinition } from '../course'
 
 const token = (id: string, overrides: Partial<SqlTokenDefinition> = {}): SqlTokenDefinition => ({
@@ -50,21 +50,41 @@ describe('ordered SQL token composer', () => {
     expect(afterRemoval.placements[0].id).toBe(answer.placements[1].id)
   })
 
-  it('moves a placement one step in either direction and leaves boundary moves unchanged', () => {
+  it('reorders a placement before another placement or appends it to the end', () => {
     const first = token('select', { startsClause: 'select' })
     const second = token('name', { kind: 'field' })
     const third = token('from', { startsClause: 'from' })
     const answer = [first, second, third].reduce(addToken, emptyAnswer())
+    const [select, name, from] = answer.placements
 
-    const movedRight = movePlacement(answer, answer.placements[0].id, 1)
-    const movedLeft = movePlacement(movedRight, movedRight.placements[2].id, -1)
-    const atStart = movePlacement(answer, answer.placements[0].id, -1)
-    const atEnd = movePlacement(answer, answer.placements[2].id, 1)
+    const movedNameFirst = reorderPlacement(answer, name.id, select.id)
+    const movedFromFirst = reorderPlacement(answer, from.id, select.id)
+    const movedSelectLast = reorderPlacement(answer, select.id, null)
+    const alreadyFirst = reorderPlacement(answer, select.id, name.id)
+    const unknownPlacement = reorderPlacement(answer, 'missing', select.id)
+    const unknownTarget = reorderPlacement(answer, select.id, 'missing')
 
-    expect(movedRight.placements.map((placement) => placement.token.id)).toEqual(['name', 'select', 'from'])
-    expect(movedLeft.placements.map((placement) => placement.token.id)).toEqual(['name', 'from', 'select'])
-    expect(atStart.placements).toEqual(answer.placements)
-    expect(atEnd.placements).toEqual(answer.placements)
+    expect(movedNameFirst.placements.map((placement) => placement.token.id)).toEqual(['name', 'select', 'from'])
+    expect(movedFromFirst.placements.map((placement) => placement.token.id)).toEqual(['from', 'select', 'name'])
+    expect(movedSelectLast.placements.map((placement) => placement.token.id)).toEqual(['name', 'from', 'select'])
+    expect(alreadyFirst).toBe(answer)
+    expect(unknownPlacement).toBe(answer)
+    expect(unknownTarget).toBe(answer)
+  })
+
+  it('crosses clause groups when a placement is moved before an earlier clause starter', () => {
+    const select = token('select', { startsClause: 'select' })
+    const field = token('name', { kind: 'field' })
+    const from = token('from', { startsClause: 'from' })
+    const table = token('employees', { kind: 'field' })
+    const answer = [select, field, from, table].reduce(addToken, emptyAnswer())
+    const tablePlacement = answer.placements[3]
+    const selectPlacement = answer.placements[0]
+
+    const reordered = reorderPlacement(answer, tablePlacement.id, selectPlacement.id)
+
+    expect(reordered.placements.map((placement) => placement.token.id)).toEqual(['employees', 'select', 'name', 'from'])
+    expect(groupForDisplay(reordered).map((group) => group.kind)).toEqual(['ungrouped', 'select', 'from'])
   })
 
   it('fills a semantic slot with a compatible token kind', () => {
@@ -117,7 +137,7 @@ describe('ordered SQL token composer', () => {
     const answer = addToken(empty, count)
     const answerWithField = addToken(answer, field)
     const beforeMove = structuredClone(answerWithField)
-    const moved = movePlacement(answerWithField, answerWithField.placements[0].id, 1)
+    const moved = reorderPlacement(answerWithField, answerWithField.placements[0].id, null)
     const beforeFill = structuredClone(moved)
     const filled = fillSemanticSlot(moved, moved.placements[1].id, 'target', field)
     if (!filled.accepted) throw new Error('expected compatible slot fill')

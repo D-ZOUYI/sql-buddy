@@ -1,54 +1,92 @@
+/*
+ * Design tokens translated from DESIGN.md (Loom analysis).
+ * White paper canvas, one cobalt action colour, pillowy radii, soft elevation,
+ * and calm humanist type. Semantic colours extend the palette for learning feedback.
+ */
 :root {
-  --brand: #2f6fed;
-  --brand-dark: #1e4fb7;
-  --brand-soft: #edf3ff;
-  --brand-edge: #bdcff4;
-  --mint: #c9f2df;
-  --mint-dark: #0f766e;
-  --mint-text: #0d7068;
-  --mint-edge: #8dd3b5;
-  --ink: #20283a;
-  --body: #354052;
-  --canvas: #f7f8fc;
-  --line: #e6e8f0;
-  --neutral-edge: #cdd3df;
-  --success: #16a34a;
-  --success-text: #15803d;
-  --warning: #fbbf24;
-  --warning-text: #925b0a;
-  --warning-soft: #fff6df;
-  --warning-edge: #e5cf9b;
-  --gem: #7c3aed;
-  --gem-soft: #f1eaff;
-  --streak: #d97706;
-  --streak-soft: #fff4d6;
-  --danger: #dc2626;
-  --danger-dark: #991b1b;
+  /* Brand & accent */
+  --brand: #1868db;
+  --brand-dark: #1256b8;
+  --brand-soft: #e9f2fe;
+  --brand-edge: #b7d2f7;
+  --blue-light: #4d8ced;
+  --gem: #964ac0;
+  --gem-dark: #7a35a6;
+  --gem-soft: #f8eefe;
+  --gem-edge: #dcc2ec;
+
+  /* Semantic feedback */
+  --success: #15803d;
+  --success-text: #166534;
+  --success-soft: #eaf8ee;
+  --success-edge: #9ad6a9;
+  --mint: #e8f6ee;
+  --mint-dark: #146c3a;
+  --mint-text: #146c3a;
+  --mint-edge: #8fd0ae;
+  --warning: #e3a33a;
+  --warning-text: #855600;
+  --warning-soft: #fff4dc;
+  --warning-edge: #ecd29a;
+  --streak: #9a5200;
+  --streak-soft: #fff4dc;
+  --danger: #d92d20;
+  --danger-dark: #a21c14;
+  --danger-soft: #feeceb;
+  --danger-edge: #f1b5af;
+
+  /* Surfaces & text */
+  --ink: #292a2e;
+  --body: #3f4147;
+  --canvas: #ffffff;
+  --canvas-soft: #f0f1f2;
   --surface: #ffffff;
-  --surface-muted: #f0f3f9;
-  --muted: #667085;
-  --muted-strong: #626c80;
-  --workbench: #20283a;
-  --workbench-line: #526078;
-  --workbench-control: #303e55;
+  --surface-muted: #f0f1f2;
+  --surface-dark: #1f1f21;
+  --surface-overlay: #2b2c2f;
+  --line: #e4e2e7;
+  --neutral-edge: #d3d2d8;
+  --muted: #62666f;
+  --muted-strong: #565a63;
+  --faint: #8c8f97;
+
+  /* Workbench (charcoal code surface) */
+  --workbench: #1f1f21;
+  --workbench-line: #3a3b40;
+  --workbench-control: #2b2c2f;
+
+  /* Radii: Loom's soft geometry, moderated for dense learning surfaces */
+  --radius-xs: .125rem;
   --radius-sm: .75rem;
-  --radius-button: .875rem;
-  --radius-md: 1rem;
-  --radius-lg: 1.375rem;
-  --press-depth: .3125rem;
+  --radius-input: .875rem;
+  --radius-button: 9999px;
+  --radius-md: 1.5rem;
+  --radius-lg: 2rem;
+  --radius-xl: 2.75rem;
+  --press-depth: 0rem;
+
+  /* Spacing */
   --space-1: .375rem;
   --space-2: .625rem;
   --space-3: 1rem;
   --space-4: 1.5rem;
   --space-5: 2.25rem;
-  --shadow-card: 0 .1875rem 0 var(--line), 0 .375rem 1.125rem rgb(32 40 58 / .025);
+
+  /* Elevation: colour and radius carry depth; shadows stay soft */
+  --shadow-rest: 0 4px 6.4px rgb(0 0 0 / .03);
+  --shadow-card: 0 2px 6px rgb(0 0 0 / .04), 0 5px 18px rgb(0 0 0 / .06);
+  --shadow-float: 0 2px 6px rgb(0 0 0 / .04), 0 5px 18px rgb(0 0 0 / .06), 0 24px 83px rgb(0 0 0 / .10);
+
+  /* Motion */
   --motion-fast: 140ms;
   --motion-medium: 220ms;
   --motion-reward: 650ms;
   --motion-milestone: 820ms;
   --ease-out-back: cubic-bezier(.2,.9,.25,1.25);
   --ease-standard: cubic-bezier(.2,.7,.2,1);
-  --font-body: "Microsoft YaHei UI", "PingFang SC", "HarmonyOS Sans SC", system-ui, sans-serif;
-  --font-display: var(--font-body);
+
+  /* Typography: Charlie substitute (Plus Jakarta Sans) with Chinese system fallbacks */
+  --font-body: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", "PingFang SC", "Microsoft YaHei UI", "HarmonyOS Sans SC", system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", "PingFang SC", "Microsoft YaHei UI", "HarmonyOS Sans SC", system-ui, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
 }
