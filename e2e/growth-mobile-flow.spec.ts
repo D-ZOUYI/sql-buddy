@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures'
 
 test('mobile growth surfaces fit without hiding status or actions', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/#/learn')
   await page.evaluate(() => localStorage.clear())
   await expect(page.getByRole('heading', { name: '学习路径' })).toBeVisible()
   await page.goto('/#/stats')

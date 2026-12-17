@@ -1,12 +1,15 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import { App } from './app/App'
 import '@fontsource-variable/plus-jakarta-sans'
-import './styles/tokens.css'
-import './styles/global.css'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+const isLandingRoute = () => !window.location.hash.startsWith('#/')
+const landing = isLandingRoute()
+
+// The landing page and the learning app each load their own global styles.
+window.addEventListener('hashchange', () => {
+  if (landing !== isLandingRoute()) window.location.reload()
+})
+
+if (landing) {
+  void import('./landing/main')
+} else {
+  void import('./app/main')
+}

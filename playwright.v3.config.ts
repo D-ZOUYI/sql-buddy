@@ -19,7 +19,7 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop-chromium',
-      testMatch: /(?:learning-flow|growth-learning-flow|icon-motion-learning-flow|visual-refresh-v3|auth-flow|course-expansion|difficulty-and-solutions|smart-review|daily-quests|query-demos)\.spec\.ts/,
+      testMatch: /(?:landing-page|learning-flow|growth-learning-flow|icon-motion-learning-flow|visual-refresh-v3|auth-flow|course-expansion|difficulty-and-solutions|smart-review|daily-quests|query-demos)\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1365, height: 768 },
@@ -28,7 +28,7 @@ export default defineConfig({
     },
     {
       name: 'mobile-chromium',
-      testMatch: /(?:mobile-flow|growth-mobile-flow|icon-motion-mobile-flow|visual-refresh-v3|auth-flow|course-expansion|difficulty-and-solutions|smart-review|daily-quests|query-demos)\.spec\.ts/,
+      testMatch: /(?:landing-page|mobile-flow|growth-mobile-flow|icon-motion-mobile-flow|visual-refresh-v3|auth-flow|course-expansion|difficulty-and-solutions|smart-review|daily-quests|query-demos)\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 390, height: 844 },
