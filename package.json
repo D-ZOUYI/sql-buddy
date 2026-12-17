@@ -1,0 +1,52 @@
+{
+  "name": "sql-click-learning",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n web,api \"npm:dev:web -- --host 127.0.0.1\" \"npm:dev:api\"",
+    "dev:web": "vite",
+    "dev:api": "tsx watch server/index.ts",
+    "build": "tsc -b && tsc -p tsconfig.server.json --noEmit && vite build && tsup server/index.ts server/scripts/create-admin.ts --config tsup.config.ts --format esm --platform node --out-dir dist-server --clean",
+    "admin:create": "tsx server/scripts/create-admin.ts",
+    "start": "node dist-server/index.js",
+    "test": "npm run test:client && npm run test:server",
+    "test:client": "vitest run",
+    "test:server": "vitest run --config vitest.server.config.ts",
+    "test:watch": "vitest",
+    "coverage": "npm run coverage:client && npm run coverage:server",
+    "coverage:client": "vitest run --coverage --coverage.reportsDirectory=coverage/client",
+    "coverage:server": "vitest run --config vitest.server.config.ts --coverage --coverage.reportsDirectory=coverage/server",
+    "e2e:prepare": "tsx server/scripts/prepare-e2e.ts",
+    "e2e": "npm run e2e:prepare && playwright test --config playwright.v3.config.ts"
+  },
+  "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "sql.js": "^1.17.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.62.1",
+    "@testing-library/jest-dom": "^7.0.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.6",
+    "@types/node": "^26.6.3",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.5",
+    "@types/sql.js": "^1.16.1",
+    "@vitejs/plugin-react": "^6.1.1",
+    "@vitest/coverage-v8": "^4.1.11",
+    "concurrently": "^10.0.5",
+    "jsdom": "^30.0.1",
+    "tsup": "^8.5.1",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vite": "^8.2.2",
+    "vitest": "^4.1.11"
+  }
+}
