@@ -4,13 +4,11 @@ SQL Buddy is a Chinese-language SQL practice site. Click word blocks to assemble
 
 [Local development](#local-development) · [Deployment and backups](docs/self-hosting.md)
 
-## What a problem looks like
+## Product showcase
 
-![SQL Buddy exercise flow: read the prompt, click blocks to assemble SQL, and check the answer. Move on when correct, or review detailed feedback, edit, and retry when wrong.](docs/images/sql-buddy-exercise-flow.png)
+![SQL Buddy in four panels: assemble SQL with word blocks, follow a learning path, revisit problems with spaced review, and inspect query results from sample data.](docs/images/sql-buddy-showcase.png)
 
 Take "Find high-salary employees" as an example. Click `SELECT`, `FROM`, `WHERE` and the matching blocks in the token bank to assemble the query. Click "Check answer" to see the sample results. If something is wrong, adjust the marked clause based on the hints and submit again.
-
-![The "Find high-salary employees" exercise page showing the prompt, token bank, assembled SQL, and sample query results](docs/images/sql-buddy-exercise.png)
 
 - **Follow a learning path.** 11 chapters, 54 regular problems, and 11 chapter challenges, from filtering and grouping to joins, subqueries, date reports, and window functions.
 - **Practice weak topics.** Free practice filters problems by topic and difficulty. Some problems include reference answers or step-by-step walkthroughs.
