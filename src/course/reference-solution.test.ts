@@ -28,10 +28,11 @@ describe('reference SQL solutions', () => {
     expect(solution.clauses.every((clause) => clause.explanation.length > 0)).toBe(true)
   })
 
-  it('keeps a FROM subquery together and fills its amount field', () => {
+  it('indents the assembled FROM subquery and renders the CTE alternative', () => {
     const solution = referenceSolution(lesson('subquery-9'))
-    expect(solution.sql).toContain('FROM (SELECT customer_id, SUM(amount) AS total_amount FROM orders GROUP BY customer_id) totals\n')
+    expect(solution.sql).toContain('FROM (\n  SELECT customer_id, SUM(amount) AS total_amount\n  FROM orders\n  GROUP BY customer_id\n) totals\n')
     expect(solution.sql).toContain('ORDER BY totals.total_amount DESC;')
+    expect(referenceSolution(lesson('subquery-9'), 2).sql).toMatch(/^WITH totals AS \(\n  SELECT customer_id, SUM\(amount\) AS total_amount\n/)
   })
 
   it('supports configured alternatives but rejects a nonexistent pattern', () => {

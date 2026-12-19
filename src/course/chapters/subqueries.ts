@@ -1,6 +1,12 @@
+import { queryStructure, subqueryPattern } from '../query-structure'
 import type { CourseChapter, SqlQuestion } from '../types'
 
 const practiceUrl = 'https://www.nowcoder.com/exam/oj?page=1&tab=SQL%E7%AF%87&topicId=240'
+const subqueryTokens = [queryStructure.subqueryStart, queryStructure.subqueryEnd]
+const boundaries = {
+  subqueryStart: '从这里开始独立的内层查询。',
+  subqueryEnd: '内层查询结束，它的结果供外层使用。',
+}
 
 const questions: SqlQuestion[] = [
   {
@@ -11,13 +17,14 @@ const questions: SqlQuestion[] = [
       { id: 'select-keyword', label: 'SELECT', kind: 'keyword', startsClause: 'select' }, { id: 'employee-name', label: 'employee_name', kind: 'field' },
       { id: 'from-keyword', label: 'FROM', kind: 'keyword', startsClause: 'from' }, { id: 'employees-table', label: 'employees', kind: 'field' },
       { id: 'where-keyword', label: 'WHERE', kind: 'keyword', startsClause: 'where' }, { id: 'salary-field', label: 'salary', kind: 'field' }, { id: 'greater-than', label: '>', kind: 'operator' },
-      { id: 'scalar-subquery-slot', label: '(SELECT AVG(□) FROM employees)', kind: 'semantic', slots: [{ id: 'scalar-value', accepts: ['field'] }] }, { id: 'inner-salary-field', label: 'salary', kind: 'field' },
-      { id: 'less-than', label: '<', kind: 'operator', distractor: true }, { id: 'max-salary-slot', label: '(SELECT MAX(salary) FROM employees)', kind: 'semantic', distractor: true },
+      ...subqueryTokens, { id: 'avg-salary', label: 'AVG(□)', kind: 'semantic', slots: [{ id: '平均值字段', accepts: ['field'] }] },
+      { id: 'less-than', label: '<', kind: 'operator', distractor: true }, { id: 'max-salary', label: 'MAX(salary)', kind: 'semantic', distractor: true },
     ],
     acceptedAnswers: [[
-      { kind: 'select', tokenIds: ['select-keyword', 'employee-name'] }, { kind: 'from', tokenIds: ['from-keyword', 'employees-table'] }, { kind: 'where', tokenIds: ['where-keyword', 'salary-field', 'greater-than', 'scalar-subquery-slot', 'inner-salary-field'] },
+      { kind: 'select', tokenIds: ['select-keyword', 'employee-name'] }, { kind: 'from', tokenIds: ['from-keyword', 'employees-table'] }, { kind: 'where', tokenIds: ['where-keyword', 'salary-field', 'greater-than'] },
+      ...subqueryPattern([{ kind: 'select', tokenIds: ['select-keyword', 'avg-salary', 'salary-field'] }, { kind: 'from', tokenIds: ['from-keyword', 'employees-table'] }]),
     ]], hints: ['比较对象不是固定数字；先想想怎样从同一张表算出唯一的平均值。'],
-    explanations: { select: 'SELECT 只展示符合条件的姓名。', from: 'FROM 的外层查询遍历员工。', where: 'WHERE 把每位员工的 salary 与子查询算出的 AVG(salary) 比较。' }, externalPracticeUrl: practiceUrl,
+    explanations: { ...boundaries, select: '内层算出平均薪资，外层只输出员工姓名。', from: '两层查询都读取 employees。', where: '比较员工薪资和整个公司的平均值。' }, externalPracticeUrl: practiceUrl,
   },
   {
     id: 'subquery-2', difficulty: 'easy', sourceReference: 'nowcoder-sql-11', title: '找出下过单的用户',
@@ -30,13 +37,14 @@ const questions: SqlQuestion[] = [
       { id: 'select-keyword', label: 'SELECT', kind: 'keyword', startsClause: 'select' }, { id: 'name-field', label: 'name', kind: 'field' },
       { id: 'from-keyword', label: 'FROM', kind: 'keyword', startsClause: 'from' }, { id: 'users-table', label: 'users', kind: 'field' },
       { id: 'where-keyword', label: 'WHERE', kind: 'keyword', startsClause: 'where' }, { id: 'id-field', label: 'id', kind: 'field' },
-      { id: 'in-subquery-slot', label: 'IN (SELECT □ FROM orders)', kind: 'semantic', slots: [{ id: 'membership-values', accepts: ['field'] }] }, { id: 'orders-user-id', label: 'orders.user_id', kind: 'field' },
-      { id: 'not-in-subquery-slot', label: 'NOT IN (SELECT user_id FROM orders)', kind: 'semantic', distractor: true }, { id: 'orders-table', label: 'orders', kind: 'field', distractor: true },
+      ...subqueryTokens, { id: 'in', label: 'IN', kind: 'operator' }, { id: 'orders-user-id', label: 'orders.user_id', kind: 'field' },
+      { id: 'not-in', label: 'NOT IN', kind: 'operator', distractor: true }, { id: 'orders-table', label: 'orders', kind: 'field' },
     ],
     acceptedAnswers: [[
-      { kind: 'select', tokenIds: ['select-keyword', 'name-field'] }, { kind: 'from', tokenIds: ['from-keyword', 'users-table'] }, { kind: 'where', tokenIds: ['where-keyword', 'id-field', 'in-subquery-slot', 'orders-user-id'] },
+      { kind: 'select', tokenIds: ['select-keyword', 'name-field'] }, { kind: 'from', tokenIds: ['from-keyword', 'users-table'] }, { kind: 'where', tokenIds: ['where-keyword', 'id-field', 'in'] },
+      ...subqueryPattern([{ kind: 'select', tokenIds: ['select-keyword', 'orders-user-id'] }, { kind: 'from', tokenIds: ['from-keyword', 'orders-table'] }]),
     ]], hints: ['子查询可以先给出所有下过单的 user_id；外层只需判断用户 id 是否在这个集合内。'],
-    explanations: { select: 'SELECT 输出用户姓名。', from: 'FROM 从完整的用户清单开始。', where: 'WHERE id IN (...) 保留 id 出现在订单 user_id 集合中的用户。' }, externalPracticeUrl: practiceUrl,
+    explanations: { ...boundaries, select: '外层输出用户姓名，内层只选订单中的用户编号。', from: '外层读取 users，内层读取 orders。', where: 'WHERE id IN (...) 保留 id 出现在订单用户编号集合中的用户。' }, externalPracticeUrl: practiceUrl,
   },
   {
     id: 'subquery-3', difficulty: 'hard', sourceReference: 'nowcoder-sql-12', title: '找出每个部门的最高薪员工',
@@ -46,13 +54,19 @@ const questions: SqlQuestion[] = [
       { id: 'select-keyword', label: 'SELECT', kind: 'keyword', startsClause: 'select' }, { id: 'employee-name', label: 'employee_name', kind: 'field' },
       { id: 'from-keyword', label: 'FROM', kind: 'keyword', startsClause: 'from' }, { id: 'employees-alias', label: 'employees e', kind: 'field' },
       { id: 'where-keyword', label: 'WHERE', kind: 'keyword', startsClause: 'where' }, { id: 'salary-field', label: 'salary', kind: 'field' }, { id: 'equals', label: '=', kind: 'operator' },
-      { id: 'correlated-max-subquery-slot', label: '(SELECT MAX(salary) FROM employees WHERE department_id = □)', kind: 'semantic', slots: [{ id: 'outer-department', accepts: ['field'] }] }, { id: 'outer-department-id', label: 'e.department_id', kind: 'field' },
-      { id: 'company-max-subquery-slot', label: '(SELECT MAX(salary) FROM employees)', kind: 'semantic', distractor: true }, { id: 'avg-subquery-slot', label: '(SELECT AVG(salary) FROM employees)', kind: 'semantic', distractor: true },
+      ...subqueryTokens, { id: 'max-salary', label: 'MAX(□)', kind: 'semantic', slots: [{ id: '最大值字段', accepts: ['field'] }] },
+      { id: 'employees-table', label: 'employees', kind: 'field' }, { id: 'department-id', label: 'department_id', kind: 'field' },
+      { id: 'outer-department-id', label: 'e.department_id', kind: 'field' },
+      { id: 'avg-salary', label: 'AVG(salary)', kind: 'semantic', distractor: true },
     ],
     acceptedAnswers: [[
-      { kind: 'select', tokenIds: ['select-keyword', 'employee-name'] }, { kind: 'from', tokenIds: ['from-keyword', 'employees-alias'] }, { kind: 'where', tokenIds: ['where-keyword', 'salary-field', 'equals', 'correlated-max-subquery-slot', 'outer-department-id'] },
+      { kind: 'select', tokenIds: ['select-keyword', 'employee-name'] }, { kind: 'from', tokenIds: ['from-keyword', 'employees-alias'] }, { kind: 'where', tokenIds: ['where-keyword', 'salary-field', 'equals'] },
+      ...subqueryPattern([
+        { kind: 'select', tokenIds: ['select-keyword', 'max-salary', 'salary-field'] }, { kind: 'from', tokenIds: ['from-keyword', 'employees-table'] },
+        { kind: 'where', tokenIds: ['where-keyword', 'department-id', 'equals', 'outer-department-id'] },
+      ]),
     ]], hints: ['子查询不能只算全公司最高值；它需要拿到外层当前行的 department_id 作为条件。'],
-    explanations: { select: 'SELECT 返回每个符合条件员工的姓名。', from: 'FROM 给外层 employees 起别名 e，方便子查询引用当前部门。', where: 'WHERE 将外层 salary 与“同部门”的 MAX(salary) 比较，因此是相关子查询。' }, externalPracticeUrl: practiceUrl,
+    explanations: { ...boundaries, select: '内层求最高薪资，外层返回符合条件的员工姓名。', from: 'FROM 给外层 employees 起别名 e，方便子查询引用当前部门。', where: '内层比较部门编号，外层比较薪资与同部门最高值。' }, externalPracticeUrl: practiceUrl,
   },
 ]
 

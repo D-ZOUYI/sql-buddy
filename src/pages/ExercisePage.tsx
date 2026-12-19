@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { course, validateCourse, type CourseDefinition, type SqlQuestion, type SqlTokenDefinition } from '../course'
 import { chapterIndex, isAccessibleQuestion, nextIncompleteQuestion } from '../course/selectors'
+import { queryDepths } from '../course/query-structure'
 import { referenceSolution } from '../course/reference-solution'
 import { addTokenToClause, emptyAnswer, fillSemanticSlot, removePlacement, reorderPlacement } from '../composer/composer'
 import type { SqlAnswer } from '../composer/types'
@@ -120,12 +121,13 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
     setSelectedSlot(null)
     const result = validateAnswer(answer, question)
     const reference = referenceSolution(question, result.matchedPatternIndex ?? 0)
+    const referenceDepths = queryDepths(reference.clauses.map(({ kind }) => kind))
     setSubmission({
       feedback: result,
       query: {
         ...compileSampleQuery(answer, question),
         referenceSql: reference.sql,
-        ordered: reference.clauses.some(({ kind }) => kind === 'orderBy'),
+        ordered: reference.clauses.some(({ kind }, index) => kind === 'orderBy' && referenceDepths[index] === 0),
       },
     })
     if (challenge && !result.correct) {

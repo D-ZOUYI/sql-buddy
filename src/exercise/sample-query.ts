@@ -1,8 +1,8 @@
 import type { Database, SqlValue } from 'sql.js'
 import { groupForDisplay } from '../composer/composer'
-import type { SqlAnswer } from '../composer/types'
+import type { DisplayGroup, SqlAnswer } from '../composer/types'
 import type { SqlQuestion } from '../course'
-import { formatSqlClause, type SqlFragment } from '../course/sql-format'
+import { formatSqlClause, formatSqlQuery, type SqlFragment } from '../course/sql-format'
 
 interface QueryError { readonly kind: 'error'; readonly message: string }
 
@@ -39,7 +39,7 @@ export type SampleComparisonResult = QueryError | {
 export type SampleQueryState = SampleComparisonResult | { readonly kind: 'running' }
 
 export const compileSampleQuery = (answer: SqlAnswer, question: SqlQuestion): CompiledSampleQuery => {
-  const clauses: string[] = []
+  const clauses: Array<{ kind: DisplayGroup['kind']; sql: string }> = []
   const implicitSelectCommas = !question.tokens.some((token) => token.label === ',' && !token.distractor)
   for (const group of groupForDisplay(answer)) {
     const fragments: SqlFragment[] = []
@@ -52,9 +52,9 @@ export const compileSampleQuery = (answer: SqlAnswer, question: SqlQuestion): Co
       })
       fragments.push({ label, kind: token.kind })
     }
-    clauses.push(formatSqlClause(fragments, group.kind === 'select' && implicitSelectCommas))
+    clauses.push({ kind: group.kind, sql: formatSqlClause(fragments, group.kind === 'select' && implicitSelectCommas) })
   }
-  return { sql: clauses.join('\n') }
+  return { sql: formatSqlQuery(clauses) }
 }
 
 const quoteIdentifier = (name: string): string => `"${name.replaceAll('"', '""')}"`

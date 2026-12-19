@@ -1,13 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { trapDialogFocus, useBodyScrollLock } from '../admin/dialog-focus'
-import type { ClauseKind, SqlQuestion } from '../course'
+import type { SqlQuestion } from '../course'
 import { referenceSolution, type ReferenceSolution } from '../course/reference-solution'
 import { progressErrorMessage } from '../progress/error-message'
 import { PressableButton } from '../ui/PressableButton'
-
-const clauseNames: Record<ClauseKind, string> = {
-  select: 'SELECT', from: 'FROM', join: 'JOIN', where: 'WHERE', groupBy: 'GROUP BY', having: 'HAVING', orderBy: 'ORDER BY', limit: 'LIMIT',
-}
+import { clauseLabel } from '../validation/validate-answer'
 
 interface ReferenceAnswerProps {
   readonly question: SqlQuestion
@@ -84,7 +81,7 @@ export const ReferenceAnswer = ({ question, completed, readOnly, busy, onReveal 
     {expanded && solution && <section id={`${id}-solution`} className="reference-answer" aria-labelledby={`${id}-solution-title`}>
       <header className="reference-answer__header"><p className="page-kicker">QUERY EXPLAINED</p><h2 ref={titleRef} tabIndex={-1} id={`${id}-solution-title`}>参考答案</h2><p>下面是一种正确写法，也可能存在其他可接受写法。读懂后，收起答案自己再拼一次。</p></header>
       <pre className="reference-answer__sql" aria-label="参考 SQL" tabIndex={0}><code>{solution.sql}</code></pre>
-      <ol className="reference-answer__steps">{solution.clauses.map((clause, index) => <li key={`${clause.kind}-${index}`}><h3>{clauseNames[clause.kind]} 子句</h3><p>{clause.explanation}</p></li>)}</ol>
+      <ol className="reference-answer__steps">{solution.clauses.map((clause, index) => <li key={`${clause.kind}-${index}`}><h3>{clauseLabel(clause.kind)}</h3><p>{clause.explanation}</p></li>)}</ol>
     </section>}
   </section>
 }

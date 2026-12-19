@@ -1,4 +1,5 @@
 export type ClauseKind = 'select' | 'from' | 'join' | 'where' | 'groupBy' | 'having' | 'orderBy' | 'limit'
+  | 'with' | 'subqueryStart' | 'subqueryEnd'
 export type TokenKind = 'keyword' | 'field' | 'operator' | 'literal' | 'semantic'
 export type QuestionDifficulty = 'intro' | 'easy' | 'medium' | 'hard' | 'expert'
 

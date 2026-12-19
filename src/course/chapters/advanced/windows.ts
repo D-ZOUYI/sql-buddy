@@ -1,8 +1,15 @@
-import type { CourseChapter, SqlQuestion } from '../../types'
+import { queryStructure, subqueryPattern } from '../../query-structure'
+import type { ClausePattern, CourseChapter, SqlQuestion } from '../../types'
 import { field, literal, operator, practiceUrl, query } from './shared'
 
 const desc = { id: 'desc', label: 'DESC', kind: 'keyword' } as const
 const scores = [{ name: 'scores', columns: ['student_id', 'score'], sampleRows: [['1', '92'], ['3', '97'], ['2', '97'], ['4', '89']] }]
+const rankingQuery: ClausePattern[] = [
+  { kind: 'select', tokenIds: ['select', 'department', 'comma', 'student-id', 'comma', 'score', 'comma', 'row-number', 'department', 'score', 'desc', 'student-id', 'as', 'position'] },
+  { kind: 'from', tokenIds: ['from', 'assessments'] },
+]
+const rankingProjection: ClausePattern = { kind: 'select', tokenIds: ['select', 'department', 'comma', 'student-id', 'comma', 'score'] }
+const topTwo: ClausePattern = { kind: 'where', tokenIds: ['where', 'position', 'at-most', 'two'] }
 
 const questions: SqlQuestion[] = [
   {
@@ -89,12 +96,25 @@ const questions: SqlQuestion[] = [
     objective: '在子查询中按组排名，在外层筛出每组的前两行。',
     schema: [{ name: 'assessments', columns: ['department', 'student_id', 'score'], sampleRows: [['设计', '3', '90'], ['设计', '2', '90'], ['设计', '1', '95'], ['运营', '4', '80'], ['运营', '5', '70'], ['运营', '6', '60'], ['财务', '7', '88']] }],
     tokens: [query.select, field('department', 'department'), query.comma, field('student-id', 'student_id'), field('score', 'score'), query.from,
-      { id: 'ranked', label: '(SELECT department, student_id, score, ROW_NUMBER() OVER (PARTITION BY □ ORDER BY score DESC, student_id) AS position FROM assessments) AS ranked', kind: 'semantic', slots: [{ id: '部门字段', accepts: ['field'] }] },
+      queryStructure.with, queryStructure.subqueryStart, queryStructure.subqueryEnd,
+      field('ranked', 'ranked'), field('assessments', 'assessments'), { id: 'as', label: 'AS', kind: 'keyword' }, desc,
+      { id: 'row-number', label: 'ROW_NUMBER() OVER (PARTITION BY □ ORDER BY □ □, □)', kind: 'semantic',
+        slots: [{ id: '部门字段', accepts: ['field'] }, { id: '成绩字段', accepts: ['field'] }, { id: '成绩排序方向', accepts: ['keyword'] }, { id: '同分排序字段', accepts: ['field'] }] },
       query.where, field('position', 'position'), operator('at-most', '<='), literal('two', '2'), operator('less', '<', true), { ...query.limit, distractor: true }],
-    acceptedAnswers: [[{ kind: 'select', tokenIds: ['select', 'department', 'comma', 'student-id', 'comma', 'score'] },
-      { kind: 'from', tokenIds: ['from', 'ranked', 'department'] }, { kind: 'where', tokenIds: ['where', 'position', 'at-most', 'two'] }]],
+    acceptedAnswers: [
+      [rankingProjection, { kind: 'from', tokenIds: ['from'] }, ...subqueryPattern(rankingQuery, 'as', 'ranked'), topTwo],
+      [rankingProjection, { kind: 'from', tokenIds: ['from'] }, ...subqueryPattern(rankingQuery, 'ranked'), topTwo],
+      [{ kind: 'with', tokenIds: ['with', 'ranked', 'as'] }, ...subqueryPattern(rankingQuery), rankingProjection, { kind: 'from', tokenIds: ['from', 'ranked'] }, topTwo],
+    ],
     hints: ['每个部门都要重新从 1 编号，用 PARTITION BY department。', '等子查询生成 position，再在外层保留 position 小于等于 2 的记录。'],
-    explanations: { select: '结果只需要部门、学生编号和分数。', from: '派生表先在每个部门按分数和编号排序，再用 ROW_NUMBER 产生唯一名次。', where: '只保留每个部门的第 1 和第 2 名；只有一人的部门仍会保留这人。' },
+    explanations: {
+      with: '可以先用 WITH 定义 ranked，再从这张带名次的临时结果中筛选。',
+      subqueryStart: '在内层产生每个部门的名次。',
+      subqueryEnd: '内层生成 position 后，外层才能按名次筛选。',
+      select: '内层用 ROW_NUMBER 编号。外层只输出部门、学生编号和分数。',
+      from: '先读取 assessments，外层读取带名次的查询结果。',
+      where: '保留每个部门的第 1 和第 2 名；只有一人的部门仍会保留这人。',
+    },
     externalPracticeUrl: practiceUrl,
   },
 ]

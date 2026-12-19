@@ -1,5 +1,5 @@
 import type { ClauseKind, ClausePattern, SqlQuestion } from './types'
-import { formatSqlClause, type SqlFragment } from './sql-format'
+import { formatSqlClause, formatSqlQuery, type SqlFragment } from './sql-format'
 
 export interface ReferenceClause {
   readonly kind: ClauseKind
@@ -43,5 +43,5 @@ export const referenceSolution = (question: SqlQuestion, patternIndex = 0): Refe
     if (!explanation) throw new Error(`Reference explanation missing in ${question.id}.`)
     return { kind: clause.kind, sql: renderClause(question, clause), explanation }
   })
-  return { sql: `${clauses.map((clause) => clause.sql).join('\n')};`, clauses }
+  return { sql: `${formatSqlQuery(clauses)};`, clauses }
 }

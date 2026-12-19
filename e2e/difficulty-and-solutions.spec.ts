@@ -26,7 +26,7 @@ const seedThroughChapter = async (page: Page, count: number, finishChallenges = 
     if (finishChallenges) state = completeChallenge(state, chapter.id, date)
   }
   const saved = await page.request.put('/api/progress', {
-    headers: { origin: 'http://127.0.0.1:5173' },
+    headers: { origin: new URL(page.url()).origin },
     data: { baseRevision: current.revision, state },
   })
   expect(saved.ok()).toBe(true)
@@ -121,7 +121,7 @@ test('advanced navigation stays graded and derived-table SQL scrolls inside its 
   await expectNoOverflow(page)
   await page.getByRole('button', { name: '确认查看答案', exact: true }).click()
   const panel = page.getByRole('region', { name: '参考答案', exact: true })
-  await expect(panel.getByLabel('参考 SQL')).toContainText('FROM (SELECT customer_id, SUM(amount) AS total_amount FROM orders GROUP BY customer_id) totals')
+  await expect(panel.getByLabel('参考 SQL')).toContainText(/FROM \(\s+SELECT customer_id, SUM\(amount\) AS total_amount\s+FROM orders\s+GROUP BY customer_id\s*\) totals/)
   await expect(panel.getByLabel('参考 SQL')).not.toContainText('□')
   await expectNoOverflow(page)
   const bounds = await panel.getByLabel('参考 SQL').boundingBox()

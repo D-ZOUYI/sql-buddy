@@ -1,8 +1,8 @@
-import type { ClauseKind, CourseDefinition, SqlQuestion } from './types'
+import type { ClauseKind, ClausePattern, CourseDefinition, SqlQuestion } from './types'
 import { difficultyRank, isQuestionDifficulty } from './difficulty'
 
 const questionContext = (chapterId: string, question: SqlQuestion) => `chapter "${chapterId}", question "${question.id}"`
-const clauseOrder: Record<ClauseKind, number> = {
+const clauseOrder: Record<Exclude<ClauseKind, 'with' | 'subqueryStart' | 'subqueryEnd'>, number> = {
   select: 0,
   from: 1,
   join: 2,
@@ -11,6 +11,31 @@ const clauseOrder: Record<ClauseKind, number> = {
   having: 5,
   orderBy: 6,
   limit: 7,
+}
+
+const hasValidClauseOrder = (answer: readonly ClausePattern[]): boolean => {
+  const scopes = [{ order: -1, definingCte: false }]
+  for (const [index, { kind }] of answer.entries()) {
+    const scope = scopes[scopes.length - 1]
+    if (kind === 'with') {
+      if (scope.order >= 0 || scope.definingCte || answer[index + 1]?.kind !== 'subqueryStart') return false
+      scope.definingCte = true
+    } else if (kind === 'subqueryStart') {
+      if (scope.order < 0 && !scope.definingCte) return false
+      scopes.push({ order: -1, definingCte: false })
+    } else if (kind === 'subqueryEnd') {
+      if (scopes.length === 1 || scope.order < 0) return false
+      scopes.pop()
+      const outer = scopes[scopes.length - 1]
+      if (outer.definingCte && answer[index + 1]?.kind !== 'select') return false
+    } else {
+      const order = clauseOrder[kind]
+      if (order < scope.order || (scope.order < 0 && kind !== 'select')) return false
+      scope.order = order
+      scope.definingCte = false
+    }
+  }
+  return scopes.length === 1 && scopes[0].order >= 0
 }
 
 export const validateCourse = (course: CourseDefinition): string[] => {
@@ -73,14 +98,8 @@ export const validateCourse = (course: CourseDefinition): string[] => {
           errors.push(`Empty accepted answer pattern in ${context}.`)
           continue
         }
-        let previousClauseOrder = -1
+        if (!hasValidClauseOrder(answer)) errors.push(`Invalid clause order in ${context}.`)
         for (const clause of answer) {
-          const currentClauseOrder = clauseOrder[clause.kind]
-          if (currentClauseOrder < previousClauseOrder) {
-            errors.push(`Invalid clause order in ${context}: ${clause.kind} cannot follow a later clause.`)
-          }
-          previousClauseOrder = currentClauseOrder
-
           if (clause.tokenIds.length === 0) {
             errors.push(`Clause ${clause.kind} has no tokens in ${context}.`)
             continue

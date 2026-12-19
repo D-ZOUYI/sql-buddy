@@ -17,6 +17,10 @@ interface LessonCase {
   readonly steps: ReadonlyArray<string | SemanticStep>
 }
 
+const totalsQuery: LessonCase['steps'] = ['开始子查询', 'SELECT', 'customer_id', ',', {
+  template: 'SUM(□)', slots: [{ id: '汇总金额字段', value: 'amount' }],
+}, 'AS', 'total_amount', 'FROM', 'orders', 'GROUP BY', 'customer_id', '结束子查询']
+
 // Specify browser actions independently of the answer-pattern data.
 const lessons: LessonCase[] = [
   {
@@ -41,10 +45,8 @@ const lessons: LessonCase[] = [
   },
   {
     id: 'subquery-9', title: '从汇总结果中筛出高消费客户', chapter: 'subqueries-advanced',
-    steps: ['SELECT', 'totals.customer_id', ',', 'totals.total_amount', 'FROM', {
-      template: '(SELECT customer_id, SUM(□) AS total_amount FROM orders GROUP BY customer_id) totals',
-      slots: [{ id: '汇总金额字段', value: 'amount' }],
-    }, 'WHERE', 'totals.total_amount', '>', '200', 'ORDER BY', 'totals.total_amount', 'DESC'],
+    steps: ['SELECT', 'totals.customer_id', ',', 'totals.total_amount', 'FROM', ...totalsQuery, 'totals',
+      'WHERE', 'totals.total_amount', '>', '200', 'ORDER BY', 'totals.total_amount', 'DESC'],
   },
   {
     id: 'expression-2', title: '给缺失的昵称补上默认值', chapter: 'expressions',
@@ -59,10 +61,11 @@ const lessons: LessonCase[] = [
   },
   {
     id: 'window-6', title: '找出每个部门成绩最高的两人', chapter: 'window-functions',
-    steps: ['SELECT', 'department', ',', 'student_id', ',', 'score', 'FROM', {
-      template: '(SELECT department, student_id, score, ROW_NUMBER() OVER (PARTITION BY □ ORDER BY score DESC, student_id) AS position FROM assessments) AS ranked',
-      slots: [{ id: '部门字段', value: 'department' }],
-    }, 'WHERE', 'position', '<=', '2'],
+    steps: ['SELECT', 'department', ',', 'student_id', ',', 'score', 'FROM', '开始子查询', 'SELECT', 'department', ',', 'student_id', ',', 'score', ',', {
+      template: 'ROW_NUMBER() OVER (PARTITION BY □ ORDER BY □ □, □)',
+      slots: [{ id: '部门字段', value: 'department' }, { id: '成绩字段', value: 'score' },
+        { id: '成绩排序方向', value: 'DESC' }, { id: '同分排序字段', value: 'student_id' }],
+    }, 'AS', 'position', 'FROM', 'assessments', '结束子查询', 'AS', 'ranked', 'WHERE', 'position', '<=', '2'],
   },
 ]
 
@@ -108,6 +111,23 @@ const compose = async (page: Page, steps: LessonCase['steps']) => {
     }
   }
 }
+
+test('builds and runs a WITH alternative with separate inner and outer clauses', async ({ page }) => {
+  await page.goto('/#/practice/subqueries-advanced/subquery-9')
+  const bank = page.getByRole('region', { name: 'SQL 令牌库' })
+  await expect(bank.getByRole('button', { name: /添加 \(SELECT/ })).toHaveCount(0)
+  await compose(page, ['WITH', 'totals', 'AS', ...totalsQuery, 'SELECT', 'customer_id', ',', 'total_amount',
+    'FROM', 'totals', 'WHERE', 'total_amount', '>', '200', 'ORDER BY', 'total_amount', 'DESC'])
+  const board = page.getByRole('region', { name: '答案编辑区' })
+  await expect(board.locator('[data-clause="select"][data-query-depth="1"]')).toHaveCount(1)
+  await expect(board.locator('[data-clause="select"]:not([data-query-depth])')).toHaveCount(1)
+
+  await page.getByRole('button', { name: '检查答案', exact: true }).click()
+  const result = page.getByRole('table', { name: '实际运行结果', exact: true })
+  await expect(result.getByRole('row', { name: /^3\s+300$/ })).toBeVisible()
+  await expect(result.getByRole('row', { name: /^1\s+220$/ })).toBeVisible()
+  await expect(page.getByText(/完成！本次获得/)).toBeVisible()
+})
 
 const feedbackCases: Array<LessonCase & { readonly expectedRow: RegExp; readonly actualRow: RegExp }> = [
   {

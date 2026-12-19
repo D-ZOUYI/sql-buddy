@@ -6,13 +6,9 @@ import {
 } from '@dnd-kit/core'
 import { groupForDisplay } from '../composer/composer'
 import type { SemanticSlotState, SqlAnswer, TokenPlacement } from '../composer/types'
-import type { ClauseKind } from '../course'
-import type { ValidationResult } from '../validation/validate-answer'
+import { queryDepths } from '../course/query-structure'
+import { clauseLabel, type ValidationResult } from '../validation/validate-answer'
 import { findClauseDropPosition } from './clause-drop-position'
-
-const labels: Record<ClauseKind | 'ungrouped', string> = {
-  select: 'SELECT', from: 'FROM', join: 'JOIN', where: 'WHERE', groupBy: 'GROUP BY', having: 'HAVING', orderBy: 'ORDER BY', limit: 'LIMIT', ungrouped: '未归类',
-}
 
 export interface SlotSelection { readonly placementId: string; readonly slotId: string; readonly accepts: readonly import('../course').TokenKind[] }
 
@@ -103,6 +99,7 @@ export const ClauseBoard = ({ answer, disabled = false, feedback, selectedSlot, 
   }
 
   const groups = groupForDisplay(answer)
+  const depths = queryDepths(groups.map(({ kind }) => kind))
   const dragToken = answer.placements.find(({ id }) => id === draggingId)?.token
   const board = <section
     ref={ref}
@@ -120,12 +117,15 @@ export const ClauseBoard = ({ answer, disabled = false, feedback, selectedSlot, 
       const clauseId = group.placements[0].id
       const select = !disabled && group.kind !== 'ungrouped' ? onSelectClause : undefined
       const selectedClause = select !== undefined && selectedClauseId === clauseId
-      const label = `${labels[group.kind]} 子句`
+      const label = group.kind === 'ungrouped' ? '未归类 子句' : clauseLabel(group.kind)
+      const depth = depths[groupIndex]
       return <section
         tabIndex={-1}
         className="clause-board__group"
         key={clauseId}
         data-clause={group.kind}
+        data-query-depth={depth || undefined}
+        style={depth ? { marginInlineStart: `${Math.min(depth, 3) * 0.75}rem` } : undefined}
         data-clause-status={status ?? 'building'}
         data-selectable={select !== undefined || undefined}
         data-clause-selected={selectedClause || undefined}
@@ -141,7 +141,7 @@ export const ClauseBoard = ({ answer, disabled = false, feedback, selectedSlot, 
         <div className="clause-board__placements">
           {group.placements.map((placement) => {
             const position = answer.placements.findIndex((candidate) => candidate.id === placement.id)
-            const placementContext = `${labels[group.kind]} 子句，第 ${position + 1} 个`
+            const placementContext = `${label}，第 ${position + 1} 个`
             const slots = slotsFor(placement)
             const selected = !disabled && selectedPlacementId === placement.id
             return <ClausePlacement

@@ -13,6 +13,21 @@ describe('SQL course configuration', () => {
     expect(validateCourse(course)).toEqual([])
   })
 
+  it('offers SELECT as its own clause token in every lesson', () => {
+    const tokens = course.chapters.flatMap((chapter) => chapter.questions.flatMap((question) => question.tokens))
+    expect(tokens.filter((token) => /\bSELECT\b/i.test(token.label)).every((token) => token.startsClause === 'select')).toBe(true)
+  })
+
+  it('rejects unclosed subqueries and WITH definitions without a main query', () => {
+    const invalid = cloneCourse()
+    const totals = invalid.chapters.flatMap((chapter) => chapter.questions).find((question) => question.id === 'subquery-9')!
+    const derived = totals.acceptedAnswers[0].filter((clause) => clause.kind !== 'subqueryEnd')
+    const cte = totals.acceptedAnswers[2]
+    totals.acceptedAnswers = [derived, cte.slice(0, cte.findIndex((clause) => clause.kind === 'subqueryEnd') + 1)]
+
+    expect(validateCourse(invalid).filter((error) => /clause order.*subquery-9/i.test(error))).toHaveLength(2)
+  })
+
   it('reports duplicate chapter and question IDs with their identities', () => {
     const duplicateChapter = cloneCourse()
     duplicateChapter.chapters[1].id = duplicateChapter.chapters[0].id

@@ -1,5 +1,7 @@
 import type { ClauseKind, SqlQuestion, SqlTokenDefinition } from '../course'
-import type { SqlAnswer, StoredSqlTokenDefinition, TokenPlacement } from '../composer/types'
+import { groupForDisplay } from '../composer/composer'
+import type { DisplayGroup, SqlAnswer, StoredSqlTokenDefinition } from '../composer/types'
+import { subqueryControlLabel } from '../course/query-structure'
 
 export type ClauseStatus = 'correct' | 'missing' | 'extra' | 'token' | 'order'
 
@@ -20,11 +22,6 @@ type NormalizedClause = {
   sequence: readonly string[]
 }
 
-type RawAnswerGroup = {
-  kind: ClauseKind | null
-  placements: readonly TokenPlacement[]
-}
-
 type Candidate = {
   patternIndex: number
   clauses: ValidationResult['clauses']
@@ -40,7 +37,12 @@ export const clauseName: Readonly<Record<ClauseKind, string>> = {
   having: 'HAVING',
   orderBy: 'ORDER BY',
   limit: 'LIMIT',
+  with: 'WITH',
+  subqueryStart: '开始子查询',
+  subqueryEnd: '结束子查询',
 }
+
+export const clauseLabel = (kind: ClauseKind): string => subqueryControlLabel(kind) ?? `${clauseName[kind]} 子句`
 
 const sameSequence = (left: readonly string[], right: readonly string[]): boolean =>
   left.length === right.length && left.every((item, index) => item === right[index])
@@ -72,23 +74,8 @@ const normalizeExpectedClause = (
   return sequence
 }
 
-const rawGroups = (answer: SqlAnswer): readonly RawAnswerGroup[] => {
-  const groups: Array<{ kind: ClauseKind | null; placements: TokenPlacement[] }> = []
-  for (const placement of answer.placements) {
-    if (placement.token.startsClause) {
-      groups.push({ kind: placement.token.startsClause, placements: [placement] })
-      continue
-    }
-
-    const current = groups.at(-1)
-    if (current) current.placements.push(placement)
-    else groups.push({ kind: null, placements: [placement] })
-  }
-  return groups
-}
-
 const normalizeActualClause = (
-  group: RawAnswerGroup,
+  group: DisplayGroup,
   kind: ClauseKind,
   answer: SqlAnswer,
   tokensById: ReadonlyMap<string, SqlTokenDefinition>,
@@ -112,13 +99,13 @@ const feedback = (
   question: SqlQuestion,
   includeTokenExplanation = false,
 ): string => {
-  const label = clauseName[kind]
+  const label = clauseLabel(kind)
   switch (status) {
-    case 'correct': return `${label} 子句正确。`
-    case 'missing': return `缺少 ${label} 子句。`
-    case 'extra': return `多余或不被接受的 ${label} 子句。`
-    case 'token': return `${label} 子句的内容或必填项不正确。${includeTokenExplanation && question.explanations[kind] ? ` ${question.explanations[kind]}` : ''}`
-    case 'order': return `${label} 子句的位置不正确。`
+    case 'correct': return `${label}正确。`
+    case 'missing': return `缺少 ${label}。`
+    case 'extra': return `多余或不被接受的 ${label}。`
+    case 'token': return `${label}的内容或必填项不正确。${includeTokenExplanation && question.explanations[kind] ? ` ${question.explanations[kind]}` : ''}`
+    case 'order': return `${label}的位置不正确。`
   }
 }
 
@@ -201,12 +188,12 @@ const evaluatePattern = (
 
 export const validateAnswer = (answer: SqlAnswer, question: SqlQuestion): ValidationResult => {
   const tokensById = questionTokenMap(question)
-  const raw = rawGroups(answer)
+  const groups = groupForDisplay(answer)
 
   if (question.acceptedAnswers.length === 0) {
     const fallbackKind: ClauseKind = 'select'
-    const clauses = raw.map((group, actualGroupIndex) => {
-      const kind = group.kind ?? fallbackKind
+    const clauses = groups.map((group, actualGroupIndex) => {
+      const kind = group.kind === 'ungrouped' ? fallbackKind : group.kind
       return { kind, status: 'extra' as const, message: feedback(kind, 'extra', question), actualGroupIndex }
     })
     return { correct: false, matchedPatternIndex: null, clauses }
@@ -219,7 +206,7 @@ export const validateAnswer = (answer: SqlAnswer, question: SqlQuestion): Valida
       sequence: normalizeExpectedClause(clause.tokenIds, tokensById),
     }))
     const fallbackKind = expected[0]?.kind ?? 'select'
-    const actual = raw.map((group) => normalizeActualClause(group, group.kind ?? fallbackKind, answer, tokensById))
+    const actual = groups.map((group) => normalizeActualClause(group, group.kind === 'ungrouped' ? fallbackKind : group.kind, answer, tokensById))
     const candidate = evaluatePattern(patternIndex, expected, actual, question)
     if (!best || candidate.errorCount < best.errorCount) best = candidate
   }
