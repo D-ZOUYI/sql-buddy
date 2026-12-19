@@ -18,9 +18,12 @@ test('learner corrects one marked clause and keeps retry XP after reload', async
 
   const selectClause = page.locator('[data-clause="select"]')
   await expect(selectClause).toHaveAttribute('data-clause-status', 'token')
-  await expect(selectClause).toContainText('状态：令牌不匹配')
+  await expect(selectClause).not.toContainText('状态：令牌不匹配')
   await expect(page.locator('[data-clause="from"]')).toHaveAttribute('data-clause-status', 'correct')
   await expect(page.locator('[data-clause="where"]')).toHaveAttribute('data-clause-status', 'correct')
+  const result = page.getByRole('table', { name: '实际运行结果', exact: true })
+  await expect(result.getByRole('columnheader', { name: 'salary', exact: true })).toBeVisible()
+  await expect(result.getByRole('cell', { name: '9200', exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: /^salary，SELECT 子句/ }).click()
   await page.getByRole('button', { name: /^删除 salary，SELECT 子句/ }).click()

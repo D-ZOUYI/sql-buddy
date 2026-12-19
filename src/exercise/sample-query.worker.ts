@@ -1,14 +1,14 @@
 import initSqlJs from 'sql.js'
 import wasmUrl from 'sql.js/dist/sql-wasm-browser.wasm?url'
-import { runSampleQuery, type SampleQueryRequest, type SampleQueryResult } from './sample-query'
+import { runSampleComparison, type SampleComparisonRequest, type SampleComparisonResult } from './sample-query'
 
-self.onmessage = async ({ data }: MessageEvent<SampleQueryRequest>) => {
-  let result: SampleQueryResult
+self.onmessage = async ({ data }: MessageEvent<SampleComparisonRequest>) => {
+  let result: SampleComparisonResult
   try {
     const sqlite = await initSqlJs({ locateFile: () => wasmUrl })
     const database = new sqlite.Database()
     try {
-      result = runSampleQuery(database, data)
+      result = runSampleComparison(database, data)
     } finally {
       database.close()
     }

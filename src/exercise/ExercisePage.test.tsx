@@ -84,24 +84,21 @@ describe('ExercisePage', () => {
     expect(saved.mistakes['filter-1']).toBeUndefined()
   })
 
-  it('summarizes an incorrect check beside the button and focuses its detailed feedback on request', async () => {
+  it('focuses the run result on request and clears it when the query changes', async () => {
     const user = userEvent.setup()
     renderExercise()
     await add(user, ['SELECT'])
     await user.click(screen.getByRole('button', { name: '检查答案' }))
     const detail = screen.getByRole('region', { name: '答案反馈' })
-    const jump = screen.getByRole('button', { name: '查看详细反馈' })
-    expect(jump.parentElement).toHaveTextContent(/SELECT/)
+    const jump = screen.getByRole('button', { name: '查看运行结果' })
     await user.click(jump)
     expect(detail).toHaveFocus()
 
-    await user.click(within(detail).getByRole('button', { name: '前往 FROM 令牌' }))
-    expect(screen.getByRole('button', { name: '添加 FROM' })).toHaveFocus()
-    await user.click(within(detail).getByRole('button', { name: '定位 SELECT 子句' }))
-    expect(screen.getByRole('heading', { name: 'SELECT 子句' }).parentElement).toHaveFocus()
+    expect(within(detail).queryByRole('button')).not.toBeInTheDocument()
+    expect(screen.queryByText(/请检查 SELECT 子句/)).not.toBeInTheDocument()
     await add(user, ['employee_name'])
-    expect(screen.queryByText('答错了。请检查 SELECT 子句。')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '查看详细反馈' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '实际运行结果' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看运行结果' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'SELECT 子句' }).parentElement).toHaveAttribute('data-clause-status', 'building')
   })
 
@@ -129,19 +126,14 @@ describe('ExercisePage', () => {
     const selectGroup = screen.getByRole('heading', { name: 'SELECT 子句' }).parentElement!
     expect(selectGroup).toHaveAttribute('data-clause-status', 'token')
     expect(selectGroup).toHaveAttribute('data-error-motion', 'clause')
-    expect(selectGroup.querySelector('[data-icon="error"]')).toBeInTheDocument()
-    expect(selectGroup).toHaveTextContent('状态：令牌不匹配')
-    expect(screen.getByText(/SELECT 子句的内容或必填项不正确/)).toBeInTheDocument()
+    expect(selectGroup).not.toHaveTextContent('状态：令牌不匹配')
+    expect(screen.queryByText(/SELECT 子句的内容或必填项不正确/)).not.toBeInTheDocument()
     expect(screen.getAllByTestId('placed-token')[0]).toHaveTextContent('SELECT')
 
     await user.click(screen.getByRole('button', { name: /^department_id，SELECT 子句/ }))
     await user.click(screen.getByRole('button', { name: /^删除 department_id，/ }))
-    while (screen.queryAllByTestId('placed-token').length > 0) {
-      const remaining = within(screen.getAllByTestId('placed-token')[0])
-      await user.click(remaining.getByTestId('sql-token'))
-      await user.click(remaining.getByRole('button', { name: /^删除 / }))
-    }
-    await add(user, ['SELECT', 'employee_name', 'FROM', 'employees', 'WHERE', 'salary', '>', '8000'])
+    await user.click(screen.getByRole('button', { name: 'SELECT 子句' }))
+    await add(user, ['employee_name'])
     await user.click(screen.getByRole('button', { name: '检查答案' }))
     expect(await screen.findByText('完成！本次获得 10 XP。')).toBeInTheDocument()
     expect(screen.getByText('今日学习奖励：+10 宝石。')).toBeInTheDocument()
@@ -156,7 +148,7 @@ describe('ExercisePage', () => {
     const board = screen.getByLabelText('答案编辑区')
     expect(within(board).getAllByTestId('placed-token').map((element) => within(element).getByTestId('sql-token').textContent)).toEqual(['FROM', 'employees', 'SELECT', 'employee_name', 'WHERE', 'salary', '>', '8000'])
     expect(within(board).getByRole('heading', { name: 'FROM 子句' }).parentElement).toHaveAttribute('data-clause-status', 'order')
-    expect(screen.getByText('FROM 子句的位置不正确。')).toBeInTheDocument()
+    expect(screen.queryByText('FROM 子句的位置不正确。')).not.toBeInTheDocument()
   })
 
   it('reveals one hint per click and records it as a mistake', async () => {

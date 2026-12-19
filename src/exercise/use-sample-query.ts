@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { SqlQuestion } from '../course'
-import type { CompiledSampleQuery, SampleQueryRequest, SampleQueryResult, SampleQueryState } from './sample-query'
+import type { SampleComparisonRequest, SampleComparisonResult, SampleQueryState, SampleQuerySubmission } from './sample-query'
 
 const unavailable = { kind: 'error', message: '样例数据库暂时无法启动，请重新检查答案。' } as const
 
-export const useSampleQuery = (schema: SqlQuestion['schema'] | undefined, query: CompiledSampleQuery | null): SampleQueryState | null => {
-  const [completed, setCompleted] = useState<{ query: CompiledSampleQuery; result: SampleQueryResult } | null>(null)
+export const useSampleQuery = (schema: SqlQuestion['schema'] | undefined, query: SampleQuerySubmission | null): SampleQueryState | null => {
+  const [completed, setCompleted] = useState<{ query: SampleQuerySubmission; result: SampleComparisonResult } | null>(null)
 
   useEffect(() => {
-    if (!schema || query?.kind !== 'ready' || typeof Worker === 'undefined') return
+    if (!schema || !query || typeof Worker === 'undefined') return
     let worker: Worker
     try {
       worker = new Worker(new URL('./sample-query.worker.ts', import.meta.url), { type: 'module' })
@@ -16,21 +16,20 @@ export const useSampleQuery = (schema: SqlQuestion['schema'] | undefined, query:
       setCompleted({ query, result: unavailable })
       return
     }
-    const finish = (result: SampleQueryResult) => {
+    const finish = (result: SampleComparisonResult) => {
       clearTimeout(timeout)
       worker.terminate()
       setCompleted({ query, result })
     }
     const timeout = setTimeout(() => finish({ kind: 'error', message: '运行超时，请调整查询后重试。' }), 10_000)
-    worker.onmessage = ({ data }: MessageEvent<SampleQueryResult>) => finish(data)
+    worker.onmessage = ({ data }: MessageEvent<SampleComparisonResult>) => finish(data)
     worker.onerror = () => finish(unavailable)
-    const request: SampleQueryRequest = { schema, sql: query.sql }
+    const request: SampleComparisonRequest = { schema, ...query }
     worker.postMessage(request)
     return () => { clearTimeout(timeout); worker.terminate() }
   }, [schema, query])
 
   if (!query) return null
-  if (query.kind === 'error') return query
   if (typeof Worker === 'undefined') return unavailable
   return completed?.query === query ? completed.result : { kind: 'running' }
 }

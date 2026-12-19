@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { course, validateCourse, type CourseDefinition, type SqlQuestion, type SqlTokenDefinition } from '../course'
 import { chapterIndex, isAccessibleQuestion, nextIncompleteQuestion } from '../course/selectors'
+import { referenceSolution } from '../course/reference-solution'
 import { addTokenToClause, emptyAnswer, fillSemanticSlot, removePlacement, reorderPlacement } from '../composer/composer'
 import type { SqlAnswer } from '../composer/types'
 import { clauseName, validateAnswer, type ValidationResult } from '../validation/validate-answer'
@@ -9,8 +10,7 @@ import { useProgress } from '../progress/ProgressProvider'
 import { progressErrorMessage } from '../progress/error-message'
 import { ClauseBoard, type SlotSelection } from '../exercise/ClauseBoard'
 import { FeedbackPanel } from '../exercise/FeedbackPanel'
-import { sampleResultFeedback } from '../exercise/sample-result-feedback'
-import { compileSampleQuery, type CompiledSampleQuery } from '../exercise/sample-query'
+import { compileSampleQuery, type SampleQuerySubmission } from '../exercise/sample-query'
 import { useSampleQuery } from '../exercise/use-sample-query'
 import { TokenBank } from '../exercise/TokenBank'
 import { AppIcon } from '../ui/AppIcon'
@@ -44,7 +44,7 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
   const { state, actions, persistent, persistencePending, clockWarning, readOnly } = useProgress()
   const [answer, setAnswer] = useState(() => initialAnswer ?? emptyAnswer())
   const [phase, setPhase] = useState<ExercisePhase>('building')
-  const [submission, setSubmission] = useState<{ feedback: ValidationResult; query: CompiledSampleQuery } | null>(null)
+  const [submission, setSubmission] = useState<{ feedback: ValidationResult; query: SampleQuerySubmission } | null>(null)
   const feedback = submission?.feedback ?? null
   const queryResult = useSampleQuery(question?.schema, submission?.query ?? null)
   const [hintCount, setHintCount] = useState(0)
@@ -57,7 +57,6 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
   const [recentPlacementId, setRecentPlacementId] = useState<string | null>(null)
   const feedbackRef = useRef<HTMLElement>(null)
   const boardRef = useRef<HTMLElement>(null)
-  const bankRef = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     if (!recentPlacementId) return
     const board = boardRef.current
@@ -120,7 +119,15 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
     setSaveError(null)
     setSelectedSlot(null)
     const result = validateAnswer(answer, question)
-    setSubmission({ feedback: result, query: compileSampleQuery(answer, question) })
+    const reference = referenceSolution(question, result.matchedPatternIndex ?? 0)
+    setSubmission({
+      feedback: result,
+      query: {
+        ...compileSampleQuery(answer, question),
+        referenceSql: reference.sql,
+        ordered: reference.clauses.some(({ kind }) => kind === 'orderBy'),
+      },
+    })
     if (challenge && !result.correct) {
       setPhase('incorrect')
       return
@@ -178,23 +185,9 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
   const nextChapterHref = nextChapter && nextChapterQuestion && isAccessibleQuestion(state, nextChapter.id, nextChapterQuestion.id)
     ? formatRoute({ kind: 'exercise', chapterId: nextChapter.id, questionId: nextChapterQuestion.id })
     : null
-  const firstIssue = feedback?.clauses.find((clause) => clause.status !== 'correct')
-  const feedbackSummary = feedback?.correct ? '答案正确。'
-    : firstIssue ? `答错了。请检查 ${clauseName[firstIssue.kind]} 子句。` : '请调整查询后再检查。'
-  const focusTarget = (target: HTMLElement | null | undefined) => {
-    target?.focus({ preventScroll: true })
-    target?.scrollIntoView?.({ block: 'start', inline: 'nearest' })
-  }
-  const locateIssue = ({ kind, actualGroupIndex }: ValidationResult['clauses'][number]) => {
-    if (actualGroupIndex !== undefined) {
-      focusTarget(boardRef.current?.querySelector<HTMLElement>(`[data-clause-index="${actualGroupIndex}"]`))
-      return
-    }
-    const token = visibleTokens.find((item) => item.startsClause === kind && !item.distractor)
-    const bank = bankRef.current
-    const button = Array.from(bank?.querySelectorAll<HTMLButtonElement>('button[data-token-id]:enabled') ?? [])
-      .find((item) => item.dataset.tokenId === token?.id)
-    focusTarget(button ?? bank)
+  const showQueryResult = () => {
+    feedbackRef.current?.focus({ preventScroll: true })
+    feedbackRef.current?.scrollIntoView?.({ block: 'start', inline: 'nearest' })
   }
   return <section className="exercise-shell" data-page="exercise" data-mode={mode} data-phase={phase}>
     <header className="exercise-shell__header">
@@ -242,19 +235,16 @@ export const ExercisePage = ({ question, chapterId, questionId, mode = 'lesson',
           <p role="status">正在填充语义槽位，只显示可用令牌。</p>
           <button className="slot-cancel" type="button" onClick={() => setSelectedSlot(null)}>取消填充槽位</button>
         </div>}
-        <TokenBank ref={bankRef} tokens={visibleTokens} mode={mode} disabled={frozen} acceptedKinds={selectedSlot?.accepts ?? null} destinationClause={activeClauseKind ? clauseName[activeClauseKind] : undefined} onAdd={add} />
+        <TokenBank tokens={visibleTokens} mode={mode} disabled={frozen} acceptedKinds={selectedSlot?.accepts ?? null} destinationClause={activeClauseKind ? clauseName[activeClauseKind] : undefined} onAdd={add} />
         <section className="exercise-actions" aria-label="练习操作">
           {!challenge && <button type="button" disabled={frozen || hintCount >= question.hints.length} onClick={() => { void revealHint() }}><AppIcon name="hint" />提示</button>}
           <button className="exercise-actions__check" type="button" disabled={frozen || empty} onClick={() => { void submit() }}><AppIcon name="check" />{submitting ? '正在保存…' : '检查答案'}</button>
           {hintCount > 0 && <ol>{question.hints.slice(0, hintCount).map((hint, index) => <li key={index}>{hint}</li>)}</ol>}
-          <div className={feedback ? 'exercise-actions__result' : 'visually-hidden'}>
-            <p aria-live="polite" aria-atomic="true">{feedback ? feedbackSummary : ''}</p>
-            {feedback && <button type="button" onClick={() => focusTarget(feedbackRef.current)}>查看详细反馈</button>}
-          </div>
+          {queryResult && <button type="button" onClick={showQueryResult}>查看运行结果</button>}
         </section>
       </div>
     </div>
-    <FeedbackPanel result={feedback} queryResult={queryResult} sampleResult={!challenge && feedback ? sampleResultFeedback(question, answer, feedback.correct) : undefined} ref={feedbackRef} onLocate={locateIssue} />
+    <FeedbackPanel correct={feedback?.correct === true} queryResult={queryResult} ref={feedbackRef} />
     {!challenge && <QueryDemo key={question.id} question={question} unlocked={persistent && state.questions[question.id]?.completed === true} />}
     {!challenge && canViewReferenceAnswer(question) && <ReferenceAnswer question={question} completed={state.questions[question.id]?.completed === true} readOnly={readOnly} busy={submitting || persistencePending} onReveal={async () => state.questions[question.id]?.completed === true || (await actions.viewAnswer(question.id)).accepted} />}
     {saveError !== null && <p role="alert">{saveError}</p>}

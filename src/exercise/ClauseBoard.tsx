@@ -8,13 +8,11 @@ import { groupForDisplay } from '../composer/composer'
 import type { SemanticSlotState, SqlAnswer, TokenPlacement } from '../composer/types'
 import type { ClauseKind } from '../course'
 import type { ValidationResult } from '../validation/validate-answer'
-import { AppIcon } from '../ui/AppIcon'
 import { findClauseDropPosition } from './clause-drop-position'
 
 const labels: Record<ClauseKind | 'ungrouped', string> = {
   select: 'SELECT', from: 'FROM', join: 'JOIN', where: 'WHERE', groupBy: 'GROUP BY', having: 'HAVING', orderBy: 'ORDER BY', limit: 'LIMIT', ungrouped: '未归类',
 }
-const statusLabels = { correct: '正确', missing: '缺少', extra: '多余', token: '令牌不匹配', order: '顺序不正确' } as const
 
 export interface SlotSelection { readonly placementId: string; readonly slotId: string; readonly accepts: readonly import('../course').TokenKind[] }
 
@@ -127,7 +125,6 @@ export const ClauseBoard = ({ answer, disabled = false, feedback, selectedSlot, 
         tabIndex={-1}
         className="clause-board__group"
         key={clauseId}
-        data-clause-index={groupIndex}
         data-clause={group.kind}
         data-clause-status={status ?? 'building'}
         data-selectable={select !== undefined || undefined}
@@ -141,7 +138,6 @@ export const ClauseBoard = ({ answer, disabled = false, feedback, selectedSlot, 
           ? <button className="clause-board__clause-button" type="button" aria-pressed={selectedClause} onClick={() => select(clauseId)}><span>{label}</span></button>
           : <span>{label}</span>}
         </h3>
-        {status && <p><AppIcon name={status === 'correct' ? 'check' : 'error'} />{' '}状态：{statusLabels[status]}</p>}
         <div className="clause-board__placements">
           {group.placements.map((placement) => {
             const position = answer.placements.findIndex((candidate) => candidate.id === placement.id)

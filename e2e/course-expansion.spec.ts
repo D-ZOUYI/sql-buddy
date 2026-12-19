@@ -109,44 +109,45 @@ const compose = async (page: Page, steps: LessonCase['steps']) => {
   }
 }
 
-const feedbackCases: Array<LessonCase & { readonly expectedRow: RegExp; readonly actualRow: RegExp; readonly mismatch: RegExp; readonly explanation: RegExp }> = [
+const feedbackCases: Array<LessonCase & { readonly expectedRow: RegExp; readonly actualRow: RegExp }> = [
   {
     id: 'report-2', title: '筛出整个一月的付款记录', chapter: 'reporting',
     steps: ['SELECT', 'payment_id', 'FROM', 'payments', 'WHERE', 'paid_at', '>=', "'2026-01-01 00:00:00'",
       'AND', 'paid_at', '<=', "'2026-02-01 00:00:00'"],
-    expectedRow: /^P1$/, actualRow: /^P3$/, mismatch: /P3.*多出这行/, explanation: /把 2 月 1 日零点的付款 P3/,
+    expectedRow: /^P1$/, actualRow: /^P3$/,
   },
   {
     id: 'join-2', title: '保留没有员工的部门', chapter: 'joins',
     steps: ['SELECT', 'departments.name', {
       template: 'COUNT(□)', slots: [{ id: 'count-target', value: 'employees.id' }],
     }, 'FROM', 'departments', 'JOIN', 'employees', 'ON', 'departments.id', '=', 'employees.department_id', 'GROUP BY', 'departments.name'],
-    expectedRow: /法务.*0/, actualRow: /研发.*2/, mismatch: /法务.*0.*缺少这行/, explanation: /法务没有员工，整行就被漏掉了/,
+    expectedRow: /法务.*0/, actualRow: /研发.*2/,
   },
   {
     id: 'window-2', title: '计算并列后跳名次的排名', chapter: 'window-functions',
     steps: ['SELECT', 'student_id', ',', 'DENSE_RANK() OVER (ORDER BY score DESC)', 'FROM', 'scores',
       'ORDER BY', 'score', 'DESC', ',', 'student_id'],
-    expectedRow: /^1\s+3$/, actualRow: /^1\s+2$/, mismatch: /^1\s+2\s+本次的值$/, explanation: /DENSE_RANK 在两人并列第一后接着排第二名/,
+    expectedRow: /^1\s+3$/, actualRow: /^1\s+2$/,
   },
 ]
 
 for (const lesson of feedbackCases) {
-  test(`${lesson.id} explains what changed in the sample result after a typical mistake`, async ({ page }) => {
+  test(`${lesson.id} displays a mismatch heading and both SQL outputs`, async ({ page }) => {
     await page.goto(`/#/practice/${lesson.chapter}/${lesson.id}`)
     await expect(page.getByRole('heading', { name: lesson.title, exact: true })).toBeVisible()
-    const expected = page.getByRole('table', { name: '预期结果', exact: true })
+    const expected = page.getByRole('table', { name: '预期运行结果', exact: true })
     await expect(expected).toHaveCount(0)
     await compose(page, lesson.steps)
     await page.getByRole('button', { name: '检查答案', exact: true }).click()
-    await page.getByRole('button', { name: '查看详细反馈', exact: true }).click()
+    await page.getByRole('button', { name: '查看运行结果', exact: true }).click()
 
     const feedback = page.getByRole('region', { name: '答案反馈', exact: true })
-    await expect(feedback.getByRole('heading', { name: '继续调整查询' })).toBeVisible()
+    await expect(feedback.getByRole('heading', { name: '查询结果不正确' })).toBeVisible()
     await expect(expected.getByRole('row', { name: lesson.expectedRow })).toBeVisible()
     await expect(feedback.getByRole('table', { name: '实际运行结果', exact: true }).getByRole('row', { name: lesson.actualRow })).toBeVisible()
-    await expect(feedback.getByText(lesson.explanation)).toBeVisible()
-    await expect(feedback.getByRole('table', { name: '本次结果差异' }).getByRole('row', { name: lesson.mismatch })).toBeVisible()
+    await expect(feedback.locator('caption')).toHaveText(['实际运行结果', '预期运行结果'])
+    await expect(feedback.getByRole('columnheader', { name: '差异', exact: true })).toHaveCount(0)
+    await expect(feedback.locator('[data-result-difference], p')).toHaveCount(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
   })
 }
@@ -156,7 +157,8 @@ test('ordinary exercises show SQL errors, discard stale results, and display zer
   const run = page.getByRole('region', { name: '实际运行结果', exact: true })
   await compose(page, ['SELECT'])
   await page.getByRole('button', { name: '检查答案', exact: true }).click()
-  await expect(run).toContainText('查询无法运行')
+  await expect(run.getByText('incomplete input', { exact: true })).toBeVisible()
+  await expect(page.getByRole('table', { name: '预期运行结果', exact: true })).toHaveCount(0)
 
   await compose(page, ['employee_name', 'FROM', 'employees', 'WHERE', 'department_id', '>', '8000'])
   await expect(run).toHaveCount(0)
@@ -164,6 +166,48 @@ test('ordinary exercises show SQL errors, discard stale results, and display zer
   await expect(run.getByRole('columnheader', { name: 'employee_name' })).toBeVisible()
   await expect(run).toContainText('0 行')
   await expect(run.getByRole('row')).toHaveCount(1)
+})
+
+test('payment results display both outputs until the required order matches', async ({ page }) => {
+  await page.goto('/#/practice/filtering/filter-2')
+  const check = page.getByRole('button', { name: '检查答案', exact: true })
+  const expected = page.getByRole('table', { name: '预期运行结果', exact: true })
+  const actual = page.getByRole('table', { name: '实际运行结果', exact: true })
+
+  await compose(page, ['SELECT', 'order_id', 'FROM', 'orders'])
+  await check.click()
+  await expect(page.getByRole('heading', { name: '查询结果不正确', exact: true })).toBeVisible()
+  await expect(expected.locator('tbody tr td:first-child')).toHaveText(['A104', 'A102'])
+  await expect(actual.locator('tbody tr td:first-child')).toHaveText(['A102', 'A103', 'A104'])
+  await expect(actual.getByRole('row', { name: 'A103', exact: true })).toBeVisible()
+  await expect(actual.locator('caption')).toHaveCSS('background-color', 'rgb(233, 242, 254)')
+  await expect(expected.locator('caption')).toHaveCSS('background-color', 'rgb(240, 241, 242)')
+  const [actualPosition, expectedPosition] = await Promise.all([actual.boundingBox(), expected.boundingBox()])
+  expect(actualPosition).not.toBeNull()
+  expect(expectedPosition).not.toBeNull()
+  if (page.viewportSize()!.width <= 767) {
+    expect(expectedPosition!.x).toBeCloseTo(actualPosition!.x)
+    expect(expectedPosition!.y).toBeGreaterThanOrEqual(actualPosition!.y + actualPosition!.height)
+  } else {
+    expect(expectedPosition!.y).toBeCloseTo(actualPosition!.y)
+    expect(expectedPosition!.x).toBeGreaterThanOrEqual(actualPosition!.x + actualPosition!.width)
+  }
+
+  await compose(page, ['WHERE', 'status', '=', "'paid'", 'ORDER BY', 'created_at', 'ASC'])
+  await check.click()
+  await expect(page.getByRole('heading', { name: '查询结果不正确', exact: true })).toBeVisible()
+  await expect(actual.locator('tbody tr td:first-child')).toHaveText(['A102', 'A104'])
+  await expect(expected.locator('tbody tr td:first-child')).toHaveText(['A104', 'A102'])
+  await expect(actual.getByRole('columnheader')).toHaveCount(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+
+  await page.getByRole('button', { name: /^ASC，ORDER BY 子句/ }).click()
+  await page.getByRole('button', { name: /^删除 ASC，ORDER BY 子句/ }).click()
+  await compose(page, ['DESC'])
+  await check.click()
+  await expect(page.getByRole('heading', { name: '查询正确', exact: true })).toBeVisible()
+  await expect(actual.locator('tbody tr td:first-child')).toHaveText(['A104', 'A102'])
+  await expect(expected).toHaveCount(0)
 })
 
 test('chapter challenge shows the actual rows on an incorrect and a correct submission', async ({ page }) => {
@@ -174,7 +218,7 @@ test('chapter challenge shows the actual rows on an incorrect and a correct subm
   await compose(page, ['SELECT', 'product_name', 'FROM', 'products', 'WHERE', 'price', '>=', '100', 'ORDER BY', 'price', 'ASC', 'LIMIT', '3'])
   await page.getByRole('button', { name: '检查答案', exact: true }).click()
   await expect(run.getByRole('cell', { name: '耳机', exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: '继续调整查询' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '查询结果不正确' })).toBeVisible()
 
   await page.reload()
   await compose(page, ['SELECT', 'product_name', 'FROM', 'products', 'WHERE', 'price', '<=', '100', 'ORDER BY', 'price', 'ASC', 'LIMIT', '3'])

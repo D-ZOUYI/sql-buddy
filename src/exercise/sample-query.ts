@@ -6,18 +6,37 @@ import { formatSqlClause, type SqlFragment } from '../course/sql-format'
 
 interface QueryError { readonly kind: 'error'; readonly message: string }
 
-export type CompiledSampleQuery = { readonly kind: 'ready'; readonly sql: string } | QueryError
+export interface CompiledSampleQuery { readonly sql: string }
 
-export type SampleQueryResult =
-  | { readonly kind: 'rows'; readonly columns: readonly string[]; readonly rows: readonly (readonly (string | number | null)[])[]; readonly truncated: boolean }
-  | QueryError
+export interface SampleQueryRows {
+  readonly kind: 'rows'
+  readonly columns: readonly string[]
+  readonly rows: readonly (readonly (string | number | null)[])[]
+  readonly truncated: boolean
+}
 
-export type SampleQueryState = SampleQueryResult | { readonly kind: 'running' }
+export type SampleQueryResult = SampleQueryRows | QueryError
 
 export interface SampleQueryRequest {
   readonly schema: SqlQuestion['schema']
   readonly sql: string
 }
+
+export interface SampleQuerySubmission extends CompiledSampleQuery {
+  readonly referenceSql: string
+  readonly ordered: boolean
+}
+
+export type SampleComparisonRequest = SampleQueryRequest & SampleQuerySubmission
+
+export type SampleComparisonResult = QueryError | {
+  readonly kind: 'rows'
+  readonly actual: SampleQueryRows
+  readonly expected: SampleQueryRows | null
+  readonly ordered: boolean
+}
+
+export type SampleQueryState = SampleComparisonResult | { readonly kind: 'running' }
 
 export const compileSampleQuery = (answer: SqlAnswer, question: SqlQuestion): CompiledSampleQuery => {
   const clauses: string[] = []
@@ -25,20 +44,17 @@ export const compileSampleQuery = (answer: SqlAnswer, question: SqlQuestion): Co
   for (const group of groupForDisplay(answer)) {
     const fragments: SqlFragment[] = []
     for (const { id, token } of group.placements) {
-      let label = token.label
-      for (const slot of token.slots ?? []) {
-        const value = answer.semanticSlots.find((state) => state.semanticPlacementId === id && state.slot.id === slot.id)?.value
-        if (!value) return { kind: 'error', message: `请先填好 ${token.label} 的槽位。` }
-        label = label.replace('□', () => value.label)
-      }
+      let slotIndex = 0
+      const label = token.label.replaceAll('□', () => {
+        const slot = token.slots?.[slotIndex++]
+        const value = answer.semanticSlots.find((state) => state.semanticPlacementId === id && state.slot.id === slot?.id)?.value
+        return value?.label ?? '□'
+      })
       fragments.push({ label, kind: token.kind })
     }
     clauses.push(formatSqlClause(fragments, group.kind === 'select' && implicitSelectCommas))
   }
-  if (answer.placements[0]?.token.startsClause !== 'select') {
-    return { kind: 'error', message: '请将 SELECT 子句放在查询开头。' }
-  }
-  return { kind: 'ready', sql: clauses.join('\n') }
+  return { sql: clauses.join('\n') }
 }
 
 const quoteIdentifier = (name: string): string => `"${name.replaceAll('"', '""')}"`
@@ -49,7 +65,7 @@ const displayValue = (value: SqlValue): string | number | null => value instance
   ? `X'${Array.from(value, (byte) => byte.toString(16).padStart(2, '0')).join('')}'`
   : value
 
-export const runSampleQuery = (database: Database, { schema, sql }: SampleQueryRequest): SampleQueryResult => {
+const prepareSampleDatabase = (database: Database, schema: SqlQuestion['schema']) => {
   for (const table of schema) {
     const numeric = table.columns.map((_, index) => table.sampleRows.every((row) => row[index] === 'NULL' || numberPattern.test(row[index])))
     const columns = table.columns.map((column, index) => `${quoteIdentifier(column)} ${numeric[index] ? 'NUMERIC' : 'TEXT'}`)
@@ -65,7 +81,9 @@ export const runSampleQuery = (database: Database, { schema, sql }: SampleQueryR
     }
   }
   database.run('PRAGMA query_only = ON')
+}
 
+const executeSampleQuery = (database: Database, sql: string): SampleQueryResult => {
   try {
     const statement = database.prepare(sql)
     try {
@@ -78,7 +96,20 @@ export const runSampleQuery = (database: Database, { schema, sql }: SampleQueryR
       statement.free()
     }
   } catch (error) {
-    const detail = error instanceof Error ? error.message : ''
-    return { kind: 'error', message: detail ? `查询无法运行。SQLite 提示：${detail}` : '查询无法运行，请检查词块是否完整。' }
+    if (!(error instanceof Error)) throw error
+    return { kind: 'error', message: error.message }
   }
+}
+
+export const runSampleQuery = (database: Database, { schema, sql }: SampleQueryRequest): SampleQueryResult => {
+  prepareSampleDatabase(database, schema)
+  return executeSampleQuery(database, sql)
+}
+
+export const runSampleComparison = (database: Database, request: SampleComparisonRequest): SampleComparisonResult => {
+  const actual = runSampleQuery(database, request)
+  if (actual.kind === 'error') return actual
+
+  const expected = executeSampleQuery(database, request.referenceSql)
+  return { kind: 'rows', actual, expected: expected.kind === 'rows' ? expected : null, ordered: request.ordered }
 }
