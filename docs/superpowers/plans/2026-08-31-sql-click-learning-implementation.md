@@ -1,7 +1,5 @@
 # SQL搭子 MVP Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Build a responsive, game-like SQL learning SPA where users construct twelve configured queries by clicking clause-aware tokens, receive clause-level feedback, and persist XP, unlocks, streaks, mistakes, and graduation progress locally.
 
 **Architecture:** A Vite + React + TypeScript SPA keeps course content in typed static configuration. Pure modules own answer composition, validation, progress rules, and versioned local storage; React pages consume those modules through one progress context. The app never executes SQL: it compares ordered structured clauses against configured acceptable answer patterns.

@@ -14,8 +14,6 @@
 
 运行和初始化管理员步骤见 `README.md`。原有视觉计划、默认 Playwright 配置及未跟踪视觉测试未纳入本版提交。当前保留 `feature/sql-learning-mvp` 分支，尚未合并或推送。
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** 为现有 SQL 学习网站加入 Node.js + SQLite 真实账号、人工审核、跨设备进度与受保护管理后台。
 
 **Architecture:** React 前端继续负责现有做题交互；同仓库 Node.js 服务提供同源 `/api`、生产静态文件和 SQLite 持久化。最外层 `AuthProvider` 先恢复会话，只有 `approved` 用户才挂载学习与远程 `ProgressProvider`；进度写入使用修订号乐观锁，旧 localStorage 只在用户明确选择后导入。

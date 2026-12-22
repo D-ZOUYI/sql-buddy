@@ -1,7 +1,5 @@
 # SQL V2 Growth UI Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** 在已验证的 V2 存档与动作之上，完成用户可见的 XP、宝石、连续打卡、月历和冻结兑换界面，并在桌面与手机端保持 SQL搭子的钴蓝薄荷风格。
 
 **Architecture:** 新增纯函数月历模型，把日期分类与 React/CSS 分离；成长状态条、今日学习卡、活动日历和冻结兑换各自为小组件，只读取 `ProgressState` 或调用现有异步动作。`AppShell` 负责全局可见状态，`LearnPage` 负责今日入口，`StatsPage` 组合月历、商店与重置说明。

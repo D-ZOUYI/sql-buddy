@@ -123,6 +123,25 @@ describe('progress routes', () => {
     expect(unsupported.status).toBe(404)
   })
 
+  it.each(['pending', 'rejected', 'suspended'] as const)('denies progress mutations for %s accounts', async (status) => {
+    const fixture = createTestApp()
+    fixtures.push(fixture)
+    const user = await fixture.seedUser({ username: `Denied${status}`, status })
+    const state = createInitialProgress('2026-09-28')
+    const requests = [
+      cookieRequest('/api/progress', 'PUT', user.cookie, { baseRevision: 0, state }),
+      cookieRequest('/api/progress/import', 'POST', user.cookie, { choice: 'local', state }),
+      cookieRequest('/api/progress/reset', 'POST', user.cookie, { baseRevision: 0 }),
+    ]
+
+    for (const request of requests) {
+      const response = await fixture.app(request)
+      expect(response.status).toBe(403)
+      await expect(response.json()).resolves.toMatchObject({ error: { code: 'account_not_approved' } })
+    }
+    expect(fixture.progressRepository.findByUser(user.user.id)).toBeNull()
+  })
+
   it('rejects account metadata added to the root state and leaves the snapshot unchanged', async () => {
     const fixture = createTestApp()
     fixtures.push(fixture)

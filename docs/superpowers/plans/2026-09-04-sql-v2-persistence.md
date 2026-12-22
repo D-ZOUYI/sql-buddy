@@ -1,7 +1,5 @@
 # SQL V2 Persistence and Actions Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** 将已经验证的成长规则接入完整进度状态、旧存档迁移、原子动作和 React Provider，使真实答题与挑战返回并保存唯一奖励收据。
 
 **Architecture:** `ProgressState` 升级到版本 2，并把 `GrowthState` 作为唯一 XP/连续状态来源；原题目、错题与解锁规则仍由 `rules.ts` 负责。存储层每次事务重新读取并校验最新快照，协调器串行化同标签动作并在默认浏览器存储上使用 Web Lock；Provider 只发布事务结果，不在 React updater 内写存储。

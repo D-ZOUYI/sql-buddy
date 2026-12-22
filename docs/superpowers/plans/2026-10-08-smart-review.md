@@ -1,7 +1,5 @@
 # Smart Review Implementation Plan
 
-> Execute inline using executing-plans in the existing `feature/sql-learning-mvp` worktree. Preserve the earlier authentication, visual, course-expansion and difficulty changes. No subagents, database reset, schema migration, or unrelated commits.
-
 **Goal:** Recommend up to five due reviews with mistake priority and increasing intervals, using existing account snapshots without changing rewards.
 
 **Architecture:** A pure scheduler derives successful dates and due items from existing completion/mistake/ledger records. A small React date hook updates the Beijing-day boundary without mutating progress. Shared review presentation powers a secondary learning-path summary and the detailed mistakes-page schedule; exercise routing and submission remain unchanged.

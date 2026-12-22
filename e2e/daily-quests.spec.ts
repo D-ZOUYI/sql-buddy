@@ -35,14 +35,15 @@ const seed = async (page: Page, review = false) => {
   await expect(card(page)).toBeVisible()
 }
 const expectLayout = async (page: Page) => {
+  const quests = card(page)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
-  for (const control of await card(page).getByRole('link').all()) {
+  for (const control of await quests.getByRole('link').or(quests.getByRole('button')).all()) {
     const bounds = await control.boundingBox()
     // Transform coordinates can report 43.99994 for a CSS 44px target.
     expect(Math.round(bounds!.height * 100) / 100).toBeGreaterThanOrEqual(44)
     expect(Math.round(bounds!.width * 100) / 100).toBeGreaterThanOrEqual(44)
   }
-  const bonus = card(page).locator('.daily-quests__reward')
+  const bonus = quests.locator('.daily-quests__reward')
   const icon = await bonus.locator('.growth-buddy').boundingBox()
   const text = await bonus.getByText('5 宝石', { exact: true }).boundingBox()
   expect(icon!.x + icon!.width).toBeLessThanOrEqual(text!.x)

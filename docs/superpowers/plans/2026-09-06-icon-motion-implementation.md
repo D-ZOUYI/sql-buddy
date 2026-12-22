@@ -1,7 +1,5 @@
 # SQL Growth Icons and Motion Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Add four Image2-designed growth characters, a reusable SVG icon system, and restrained reward/answer animations across the SQL learning journey without changing reward or validation rules.
 
 **Architecture:** Store the four generated character PNGs in `public/images/growth/`, map them through one `GrowthBuddy` component with an SVG fallback, and expose all functional line icons through one typed `AppIcon` component. Existing reward receipts drive one-shot celebration markup in the exercise page, while shared CSS owns motion tokens, reduced-motion behavior, and responsive placement.

@@ -1,7 +1,5 @@
 # Daily Quests Implementation Plan
 
-> For agentic workers: REQUIRED SUB-SKILL: Use executing-plans for inline execution. The requested 5.6 Luna model is unavailable to the collaboration tool; perform implementation and review inline without substituting agents.
-
 **Goal:** Show two daily learning tasks and persist a manually claimed, once-per-Beijing-day 5-gem bonus without altering existing rewards.
 
 **Architecture:** Derive task facts from confirmed lesson reward entries plus immutable historical learning dates. Add a `quest` ledger kind, reuse the progress coordinator and SQLite snapshot protocol, and render a small homepage card. Preserve version 2 and all old accounts. Query-result demonstrations are a later stage.

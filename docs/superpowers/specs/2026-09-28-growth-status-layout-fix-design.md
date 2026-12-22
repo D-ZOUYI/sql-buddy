@@ -27,7 +27,3 @@ The signature detail is the mascot sitting inside a dedicated “display bay,”
 ## Responsive and Accessibility Behavior
 
 Desktop and compact variants share the same internal structure. Compact cards may reduce buddy size and spacing, but must keep all three rows distinct. Long values must remain contained without colliding with artwork. Existing links, accessible names, keyboard focus, and reduced-motion behavior remain unchanged.
-
-## Implementation and Verification
-
-Add a dedicated buddy wrapper in `GrowthStatus.tsx` and replace overlapping absolute positioning with a card-local grid in `global.css`. Add a regression assertion for the new structure, then verify focused unit tests, the full test suite, production build, and Playwright screenshots at desktop and mobile widths.

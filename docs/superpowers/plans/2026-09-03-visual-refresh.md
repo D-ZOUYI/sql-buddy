@@ -1,7 +1,5 @@
 # SQL搭子 Visual Refresh Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Apply approved cobalt/mint colors, readable Chinese typography, and consistent tactile buttons without changing learning behavior.
 
 **Architecture:** Keep the current React components, routes, and state. Change the existing token/global style layers and the presentation classes on page links. Add browser-level regression coverage for computed typography, colors, hit targets, and responsive layout.

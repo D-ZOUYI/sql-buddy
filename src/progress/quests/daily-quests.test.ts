@@ -143,6 +143,15 @@ describe('daily quest rules', () => {
     expect(claimDailyQuests(state, 'not-a-date')).toMatchObject({ state, reason: 'invalid-date', gems: 0 })
   })
 
+  it('does not backfill a qualifying reward after a later learning date has been observed', () => {
+    const eligible = ready()
+    expect(buildDailyQuests(eligible, today).ready).toBe(true)
+    const current = correct(eligible, 'filter-3', '2026-10-09')
+    const expired = claimDailyQuests(current, today)
+    expect(expired).toMatchObject({ reason: 'clock-backward', gems: 0 })
+    expect(expired.state).toBe(current)
+  })
+
   it('supports legacy completed content as review without inventing daily successes', () => {
     const state = migrateProgress({ version: 0, completedQuestions: ['filter-1'] }, today)!.state
     expect(buildDailyQuests(state, today).reviewMode).toBe('review')

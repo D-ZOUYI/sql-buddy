@@ -1,7 +1,5 @@
 # Difficulty and Reference Solutions Implementation Plan
 
-> Execute inline in the existing feature worktree. Preserve unrelated authentication, visual-refresh and course-expansion work; do not reset the account database or create a new worktree.
-
 **Goal:** Grade all 36 lessons, order each chapter from easier to harder, and expose complete reference SQL for medium-and-above ordinary lessons without granting completion or rewards.
 
 **Architecture:** Required question metadata and pure course helpers own ranking and SQL rendering. A `viewAnswer` progress transaction reuses `recordHint` to save pending review before revealing incomplete answers, and rechecks completion against the latest snapshot. Completed answers remain read-only. Small presentation components provide badges and an accessible confirmation/solution panel.

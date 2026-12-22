@@ -42,6 +42,6 @@ npm test       # frontend and server tests
 npm run build  # typecheck and production build
 ```
 
-See [Deployment and operations](docs/self-hosting.md) for production startup, environment variables, SQLite backups, and browser tests. See [AGENTS.md](AGENTS.md) for directory structure and collaboration rules.
+See [Deployment and operations](docs/self-hosting.md) for production startup, environment variables, SQLite backups, and browser tests.
 
 This project is licensed under the [MIT License](https://github.com/heolise/sql-buddy/blob/main/LICENSE).

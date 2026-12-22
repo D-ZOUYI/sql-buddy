@@ -1,7 +1,5 @@
 # Growth Status Layout Fix Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Prevent the four animated growth buddies from overlapping their labels or values on desktop and mobile status cards.
 
 **Architecture:** Keep `GrowthStatus` as the sole status-card renderer, but add a semantic-free buddy bay between the existing label and value. Convert each card to a three-row grid so animation is contained in the middle row while the value remains in a fixed translucent readout pill.

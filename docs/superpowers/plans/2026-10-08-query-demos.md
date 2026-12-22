@@ -1,7 +1,5 @@
 # Query Demos Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** 为三道普通题提供答对并保存后解锁的手动查询过程演示，不改变学习或积分数据。
 
 **Architecture:** 独立纯函数从题内示例表生成演示数据；独立 React 组件负责展开和步骤导航；ExercisePage 仅传入已持久化的完成标记。运行时不执行 SQL，服务端测试使用内存 SQLite 核对最终结果集合。
